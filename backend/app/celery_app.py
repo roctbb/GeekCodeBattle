@@ -1,3 +1,5 @@
+import os
+
 from celery import Celery
 
 
@@ -8,6 +10,7 @@ def init_celery(app):
     celery.conf.update(
         broker_url=app.config["CELERY_BROKER_URL"],
         result_backend=app.config["CELERY_RESULT_BACKEND"],
+        task_default_queue=os.getenv("CELERY_QUEUE", "geekcodebattle"),
         timezone="UTC",
         enable_utc=True,
     )
