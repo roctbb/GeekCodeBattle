@@ -184,24 +184,24 @@ def get_winner_info(participants: list[MatchParticipant]):
     return winner, winner_ts, winners
 
 
-def try_finalize_after_submission(match: Match):
+def try_finalize_after_submission(match: Match, *, commit=True):
     if match is None or match.finished_at is not None:
         return False
 
     participants = MatchParticipant.query.filter_by(match_id=match.id).all()
     if not participants:
-        finalize_match(match, finished_by="accepted")
+        finalize_match(match, finished_by="accepted", commit=commit)
         return True
 
     all_resolved = all(p.accepted_at is not None or p.surrendered_at is not None or p.result_type == "loss" for p in participants)
     if all_resolved:
-        finalize_match(match, finished_by="accepted" if any(p.accepted_at for p in participants) else "surrendered")
+        finalize_match(match, finished_by="accepted" if any(p.accepted_at for p in participants) else "surrendered", commit=commit)
         return True
 
     return False
 
 
-def award_instant_winner_points(match: Match, student_id) -> int:
+def award_instant_winner_points(match: Match, student_id, *, commit=True) -> int:
     lock_scoring()
     if match is None or student_id is None:
         return 0
@@ -263,7 +263,10 @@ def award_instant_winner_points(match: Match, student_id) -> int:
             reason=INSTANT_WIN_REASON,
         )
     )
-    db.session.commit()
+    if commit:
+        db.session.commit()
+    else:
+        db.session.flush()
     return points_delta
 
 

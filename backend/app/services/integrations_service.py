@@ -8,7 +8,7 @@ import redis
 from flask import current_app
 
 from ..extensions import db
-from ..models import Submission, MatchParticipant, Match, Room, QueueEntry, Battle
+from ..models import CodeRun, Submission, MatchParticipant, Match, Room, QueueEntry, Battle
 from ..utils import as_uuid
 from .scoring_service import try_finalize_after_submission, award_instant_winner_points
 from .matchmaker_service import run_matchmaking
@@ -122,6 +122,25 @@ def callback_can_update(submission, payload):
     return True
 
 
+def apply_run_result(run_id, payload):
+    run = CodeRun.query.filter_by(id=run_id).with_for_update().populate_existing().first()
+    if not run:
+        return None
+    if not callback_can_update(run, payload):
+        return False
+    run.checker_status_raw = str(payload.get("status", "error"))
+    run.verdict = "completed" if run.checker_status_raw == "success" else "internal_error"
+    error_type = checker_error_type(payload)
+    if error_type:
+        run.verdict = error_type
+    tests_passed, tests_total = checker_test_counts(payload, check_type='tests', tests=run.tests)
+    run.checker_comment_raw = checker_feedback_raw({
+        **payload, 'error_type': error_type, 'tests_passed': tests_passed, 'tests_total': tests_total,
+    })
+    db.session.commit()
+    return True
+
+
 def apply_checker_result(payload):
     from .scoring_service import lock_scoring
     lock_scoring()
@@ -169,6 +188,20 @@ def apply_checker_result(payload):
                 participant.accepted_at = datetime.now(timezone.utc)
                 became_accepted = True
 
+    # Commit the verdict, points and round state together before waking clients.
+    awarded = award_instant_winner_points(match, submission.student_id, commit=False) if became_accepted else 0
+    finalized = match_is_active and try_finalize_after_submission(match, commit=False)
+    queue_changed = False
+    if became_accepted and not finalized and room:
+        battle = db.session.get(Battle, room.battle_id)
+        if battle and battle.status == "running":
+            entry = QueueEntry.query.filter_by(battle_id=battle.id, user_id=submission.student_id).first()
+            if not entry:
+                db.session.add(QueueEntry(battle_id=battle.id, user_id=submission.student_id, is_ready=False))
+                queue_changed = True
+            elif entry.is_ready:
+                entry.is_ready = False
+                queue_changed = True
     db.session.commit()
     emit_submission_verdict(
         submission.match_id,
@@ -182,35 +215,12 @@ def apply_checker_result(payload):
         tests_total=tests_total,
     )
 
-    if match_is_active:
-        instant_points_delta = 0
-        if became_accepted and participant:
-            instant_points_delta = int(award_instant_winner_points(match, participant.student_id) or 0)
-            if instant_points_delta > 0 and room:
-                emit_leaderboard_updated(room.battle_id)
-
-        finalized = try_finalize_after_submission(match)
-        if finalized:
-            db.session.refresh(match)
-        if room:
-            if finalized:
-                emit_round_finished(match.id, match.finished_by or "accepted")
-                emit_leaderboard_updated(room.battle_id)
-                created_rooms = run_matchmaking(room.battle_id)
-                for room_info in created_rooms:
-                    emit_match_found(room_info)
-            elif became_accepted:
-                battle = db.session.get(Battle, room.battle_id)
-                if battle and battle.status == "running":
-                    queue_entry = QueueEntry.query.filter_by(battle_id=battle.id, user_id=submission.student_id).first()
-                    changed = False
-                    if not queue_entry:
-                        db.session.add(QueueEntry(battle_id=battle.id, user_id=submission.student_id, is_ready=False))
-                        changed = True
-                    elif queue_entry.is_ready:
-                        queue_entry.is_ready = False
-                        changed = True
-                    if changed:
-                        db.session.commit()
-                        emit_queue_updated(battle.id, {"battle_id": str(battle.id)})
+    if room and (awarded or finalized):
+        emit_leaderboard_updated(room.battle_id)
+    if finalized and room:
+        emit_round_finished(match.id, match.finished_by or "accepted")
+        for room_info in run_matchmaking(room.battle_id):
+            emit_match_found(room_info)
+    elif queue_changed:
+        emit_queue_updated(room.battle_id, {"battle_id": str(room.battle_id)})
     return submission

@@ -11,6 +11,9 @@ def _service_token() -> str:
 
 
 def submit_for_check(callback_url: str, callback_id: str, code: str, lang: str, task_text: str, check_type: str, check_config: dict):
+    if current_app.config["GEEKEXECUTOR_URL"]:
+        from .geekexecutor import dispatch
+        return dispatch(callback_id, callback_url.endswith("/run-callback"), task_text, check_type, check_config or {})
     payload = {
         "callback_url": callback_url,
         "callback_id": callback_id,

@@ -92,6 +92,7 @@ def create_app(config=None) -> Flask:
     from .routes.queue import queue_bp
     from .routes.rooms import rooms_bp
     from .routes.matches import matches_bp
+    from .routes.executor import executor_bp
     from .routes.integrations import integrations_bp
     from .routes.results import results_bp
 
@@ -101,6 +102,7 @@ def create_app(config=None) -> Flask:
     app.register_blueprint(queue_bp)
     app.register_blueprint(rooms_bp)
     app.register_blueprint(matches_bp)
+    app.register_blueprint(executor_bp)
     app.register_blueprint(integrations_bp)
     app.register_blueprint(results_bp)
 

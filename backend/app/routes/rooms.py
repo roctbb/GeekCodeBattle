@@ -533,6 +533,7 @@ def create_run(room_id):
         db.session.commit()
     except Exception:
         CodeRun.query.filter_by(id=run.id, verdict="queued").update({"verdict": "internal_error",
+            "checker_status_raw": "timeout" if run.external_run_id == str(run.id) else None,
             "checker_comment_raw": "Не удалось запустить код. Повторите попытку."}, synchronize_session=False)
         db.session.commit()
         db.session.refresh(run)

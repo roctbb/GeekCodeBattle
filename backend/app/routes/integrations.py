@@ -3,9 +3,8 @@ from flask import Blueprint, request, current_app
 from ..api.responses import ok, fail
 from ..services import integrations_service
 from ..extensions import db
-from ..models import CodeRun
+from ..models import BattleExecution
 from ..utils import as_uuid
-from ..services.checker_feedback import checker_error_type, checker_test_counts
 
 
 integrations_bp = Blueprint("integrations", __name__, url_prefix="/api/v1/integrations")
@@ -23,22 +22,12 @@ def code_run_callback():
         run_id = as_uuid(payload["callback_id"])
     except (ValueError, TypeError, AttributeError):
         return fail("Invalid callback_id", 400)
-    run = CodeRun.query.filter_by(id=run_id).with_for_update().populate_existing().first()
-    if not run:
+    if db.session.get(BattleExecution, run_id):
+        return fail("Unexpected checker", 403)
+    applied = integrations_service.apply_run_result(run_id, payload)
+    if applied is None:
         return fail("Run not found", 404)
-    if not integrations_service.callback_can_update(run, payload):
-        return ok({"duplicate": True})
-    run.checker_status_raw = str(payload.get("status", "error"))
-    run.verdict = "completed" if run.checker_status_raw == "success" else "internal_error"
-    error_type = checker_error_type(payload)
-    if error_type:
-        run.verdict = error_type
-    tests_passed, tests_total = checker_test_counts(payload, check_type='tests', tests=run.tests)
-    run.checker_comment_raw = integrations_service.checker_feedback_raw({
-        **payload, 'error_type': error_type, 'tests_passed': tests_passed, 'tests_total': tests_total,
-    })
-    db.session.commit()
-    return ok()
+    return ok() if applied else ok({"duplicate": True})
 
 
 @integrations_bp.post("/geekpaste/callback")
@@ -63,6 +52,12 @@ def geekpaste_callback():
         payload.get("status"),
     )
 
+    try:
+        submission_id = as_uuid(callback_id)
+    except (ValueError, TypeError, AttributeError):
+        return fail("Invalid callback_id", 400)
+    if db.session.get(BattleExecution, submission_id):
+        return fail("Unexpected checker", 403)
     if integrations_service.callback_is_duplicate(payload, callback_id):
         current_app.logger.info("checker_callback_duplicate callback_id=%s", callback_id)
         return ok({"status": "ok", "duplicate": True})

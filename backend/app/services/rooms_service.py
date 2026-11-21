@@ -108,7 +108,8 @@ def submit_to_checker(*, submission, callback_url, task_text="", check_type="tes
 def mark_submission_checker_error(submission, details):
     # A callback may arrive before the checker HTTP request times out.
     changed = Submission.query.filter_by(id=submission.id, verdict="queued").update(
-        {"verdict": "internal_error", "checker_comment_raw": str(details)}, synchronize_session=False)
+        {"verdict": "internal_error", "checker_comment_raw": str(details),
+         "checker_status_raw": "timeout" if submission.external_run_id == str(submission.id) else None}, synchronize_session=False)
     db.session.commit()
     db.session.refresh(submission)
     return bool(changed)
