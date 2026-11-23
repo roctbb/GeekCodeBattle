@@ -30,6 +30,7 @@ class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
     JWT_SECRET = os.getenv("JWT_SECRET", "change-me")
+    COURSE_PLANNER_SECRET = os.getenv("COURSE_PLANNER_SECRET")
     GEEKCLASS_HOST = os.getenv("GEEKCLASS_HOST", "https://codingprojects.ru")
     FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
     BACKEND_URL = os.getenv("BACKEND_URL", "")

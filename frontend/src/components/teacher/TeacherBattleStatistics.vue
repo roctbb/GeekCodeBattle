@@ -14,7 +14,11 @@
           <button :aria-pressed="mode === 'summary'" @click="mode = 'summary'">Сводка</button>
           <button :aria-pressed="mode === 'tasks'" @click="mode = 'tasks'">По задачам</button>
         </div>
-        <div class="statistics-search">
+        <div class="statistics-controls">
+          <select v-model="sortBy" class="form-select statistics-sort" aria-label="Сортировка учеников">
+            <option value="points">По очкам</option>
+            <option value="name">По алфавиту</option>
+          </select>
           <input v-if="mode === 'tasks'" v-model="taskQuery" class="form-control staff-search" aria-label="Поиск задачи" placeholder="Найти задачу" type="search" />
           <input v-model="query" class="form-control staff-search" aria-label="Поиск ученика" placeholder="Найти ученика" type="search" />
         </div>
@@ -25,7 +29,7 @@
           <thead><tr><th class="matrix-name">Ученик</th><th>Очки</th><th>Решено</th><th>Посылки</th><template v-if="mode === 'tasks'"><th v-for="task in shownTasks" :key="task.id"><span :title="task.title">{{ task.number }}. {{ task.title }}</span></th></template></tr></thead>
           <tbody>
             <tr v-for="student in rows" :key="student.user_id">
-              <th class="matrix-name"><button class="student-link" @click="$emit('open-student', { studentId:student.user_id })"><small class="text-muted me-2">{{ student.place }}</small>{{ student.name }}</button></th>
+              <th class="matrix-name"><button class="student-link" @click="$emit('open-student', { studentId:student.user_id })"><small class="text-muted me-2" title="Место по очкам">{{ student.place }}</small>{{ student.name }}</button></th>
               <td class="tabular"><strong>{{ student.points }}</strong></td><td class="tabular">{{ student.solved }} / {{ student.assigned }}</td><td class="tabular">{{ student.attempts }}</td>
               <template v-if="mode === 'tasks'">
                 <td v-for="task in student.visibleTasks" :key="task.task_id" class="matrix-cell">
@@ -49,9 +53,12 @@ import { useReport } from '../../composables/useReport'
 const props = defineProps({ battleId: { type:String, required:true }, refreshKey:Number })
 defineEmits(['open-student'])
 const { data, loading, error, reload } = useReport(() => `/battles/${props.battleId}/statistics`, () => props.refreshKey)
-const query = ref(''), taskQuery = ref(''), mode = ref('summary')
+const query = ref(''), taskQuery = ref(''), mode = ref('summary'), sortBy = ref('points')
 const shownTasks = computed(() => (data.value?.tasks || []).map((task, index) => ({ ...task, number:index + 1 })).filter(task => task.title.toLocaleLowerCase('ru-RU').includes(taskQuery.value.trim().toLocaleLowerCase('ru-RU'))))
-const rows = computed(() => (data.value?.students || []).filter(student => student.name.toLocaleLowerCase('ru-RU').includes(query.value.trim().toLocaleLowerCase('ru-RU'))).map(student => {
+const rows = computed(() => (data.value?.students || []).filter(student => student.name.toLocaleLowerCase('ru-RU').includes(query.value.trim().toLocaleLowerCase('ru-RU'))).sort((a, b) => {
+  const byName = a.name.localeCompare(b.name, 'ru-RU') || a.user_id.localeCompare(b.user_id)
+  return sortBy.value === 'name' ? byName : Number(b.points) - Number(a.points) || a.place - b.place || byName
+}).map(student => {
   if (mode.value !== 'tasks') return student
   const tasks = new Map(student.tasks.map(task => [task.task_id, task]))
   return { ...student, visibleTasks:shownTasks.value.map(task => tasks.get(task.id) || { task_id:task.id, title:task.title, state:'not_assigned', attempts:0 }) }
@@ -59,8 +66,8 @@ const rows = computed(() => (data.value?.students || []).filter(student => stude
 const stateLabel = state => ({ solved:'решена', attempted:'не решена', unattempted:'нет посылок', not_assigned:'не выдавалась' })[state] || state
 </script>
 <style scoped>
-.statistics-search { display:flex; flex-wrap:wrap; gap:10px; }
-.statistics-search .staff-search { width:210px; }
+.statistics-controls { display:flex; flex-wrap:wrap; gap:10px; }
+.statistics-controls :is(.staff-search, .statistics-sort) { width:210px; }
 .matrix-scroll { max-height:65vh; }
-@media(max-width:767px) { .statistics-search { width:100%; } .statistics-search .staff-search { flex:1; width:100%; min-width:0; } }
+@media(max-width:767px) { .statistics-controls { width:100%; } .statistics-controls :is(.staff-search, .statistics-sort) { flex:1 1 180px; width:100%; min-width:0; } }
 </style>

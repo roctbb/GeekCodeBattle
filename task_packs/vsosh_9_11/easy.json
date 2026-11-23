@@ -1,0 +1,2184 @@
+{
+  "format": "task-package-v1",
+  "version": "1.1.0",
+  "description": "ВсОШ 2020–2025, сильные участники 9–11 классов. Авторская оценка сложности; сокращённые условия и собственные тесты, все тесты обязательны.",
+  "name": "ВсОШ · 9–11 · Разминка",
+  "tasks": [
+    {
+      "title": "Лягушка и кузнечик · 2022",
+      "statement_md": "В клетках 1 и N сидят лягушка и кузнечик. Каждую секунду они одновременно прыгают навстречу: лягушка на 2 или 3 клетки, кузнечик на 1 или 2. Нужно оказаться в одной клетке одновременно.\n\n**Ввод:** N, 2 ≤ N ≤ 2·10⁹.\n\n**Вывод:** минимальное число секунд либо -1.\n\n*ВсОШ, школьный этап, Сириус, I группа регионов, 2022, 9–11 классы. [Источник, задача 1](https://tasks.olimpiada.ru/upload/files/tasks/73/2022/task-info-9;11-gr1-sch-sirius-22-23.pdf#page=1). Условие сокращено; ввод и вывод — стандартные.*",
+      "difficulty": "easy",
+      "check_type": "tests",
+      "languages": [
+        "python",
+        "cpp"
+      ],
+      "config": {
+        "time_limit_ms": 3000,
+        "memory_limit_mb": 256,
+        "tests": [
+          {
+            "input": "5",
+            "expected": "1"
+          },
+          {
+            "input": "9",
+            "expected": "2"
+          },
+          {
+            "input": "2",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "3",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "4",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "5",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "6",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "7",
+            "expected": "2",
+            "hidden": true
+          },
+          {
+            "input": "8",
+            "expected": "2",
+            "hidden": true
+          },
+          {
+            "input": "9",
+            "expected": "2",
+            "hidden": true
+          },
+          {
+            "input": "10",
+            "expected": "2",
+            "hidden": true
+          },
+          {
+            "input": "11",
+            "expected": "2",
+            "hidden": true
+          },
+          {
+            "input": "12",
+            "expected": "3",
+            "hidden": true
+          },
+          {
+            "input": "13",
+            "expected": "3",
+            "hidden": true
+          },
+          {
+            "input": "14",
+            "expected": "3",
+            "hidden": true
+          },
+          {
+            "input": "15",
+            "expected": "3",
+            "hidden": true
+          },
+          {
+            "input": "16",
+            "expected": "3",
+            "hidden": true
+          },
+          {
+            "input": "17",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "18",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "19",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "20",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "21",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "22",
+            "expected": "5",
+            "hidden": true
+          },
+          {
+            "input": "23",
+            "expected": "5",
+            "hidden": true
+          },
+          {
+            "input": "24",
+            "expected": "5",
+            "hidden": true
+          },
+          {
+            "input": "25",
+            "expected": "5",
+            "hidden": true
+          },
+          {
+            "input": "26",
+            "expected": "5",
+            "hidden": true
+          },
+          {
+            "input": "27",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "28",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "29",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "30",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "31",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "32",
+            "expected": "7",
+            "hidden": true
+          },
+          {
+            "input": "33",
+            "expected": "7",
+            "hidden": true
+          },
+          {
+            "input": "34",
+            "expected": "7",
+            "hidden": true
+          },
+          {
+            "input": "35",
+            "expected": "7",
+            "hidden": true
+          },
+          {
+            "input": "36",
+            "expected": "7",
+            "hidden": true
+          },
+          {
+            "input": "37",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "38",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "39",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "40",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "41",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "42",
+            "expected": "9",
+            "hidden": true
+          },
+          {
+            "input": "43",
+            "expected": "9",
+            "hidden": true
+          },
+          {
+            "input": "44",
+            "expected": "9",
+            "hidden": true
+          },
+          {
+            "input": "1000000000",
+            "expected": "200000000",
+            "hidden": true
+          },
+          {
+            "input": "2000000000",
+            "expected": "400000000",
+            "hidden": true
+          }
+        ],
+        "source": {
+          "competition": "ВсОШ по информатике",
+          "year": 2022,
+          "stage": "школьный",
+          "region": "Сириус, I группа регионов",
+          "grades": "9–11",
+          "date": "2022-10-25",
+          "task_number": 1,
+          "url": "https://tasks.olimpiada.ru/upload/files/tasks/73/2022/task-info-9;11-gr1-sch-sirius-22-23.pdf",
+          "page": 1,
+          "accessed": "2026-10-17"
+        },
+        "pack_task_id": "vsosh-9-11-v1/frog",
+        "difficulty_reason": "Арифметика и проверка достижимости; O(1)."
+      }
+    },
+    {
+      "title": "Центральные квадраты · 2022",
+      "statement_md": "В прямоугольнике N×M клеток расстояние до края — минимальное число переходов через сторону до граничной клетки. Посчитайте клетки, у которых это расстояние максимально. Граничная клетка тоже может быть центральной.\n\n**Ввод:** N и M на отдельных строках, 1 ≤ N, M ≤ 10⁹.\n\n**Вывод:** количество центральных клеток.\n\n*ВсОШ, школьный этап, Сириус, I группа регионов, 2022, 9–11 классы. [Источник, задача 2](https://tasks.olimpiada.ru/upload/files/tasks/73/2022/task-info-9;11-gr1-sch-sirius-22-23.pdf#page=2). Условие сокращено; ввод и вывод — стандартные.*",
+      "difficulty": "easy",
+      "check_type": "tests",
+      "languages": [
+        "python",
+        "cpp"
+      ],
+      "config": {
+        "time_limit_ms": 3000,
+        "memory_limit_mb": 256,
+        "tests": [
+          {
+            "input": "7\n8",
+            "expected": "2"
+          },
+          {
+            "input": "1\n1",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "1\n2",
+            "expected": "2",
+            "hidden": true
+          },
+          {
+            "input": "1\n3",
+            "expected": "3",
+            "hidden": true
+          },
+          {
+            "input": "1\n4",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "1\n5",
+            "expected": "5",
+            "hidden": true
+          },
+          {
+            "input": "1\n6",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "1\n7",
+            "expected": "7",
+            "hidden": true
+          },
+          {
+            "input": "1\n8",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "1\n9",
+            "expected": "9",
+            "hidden": true
+          },
+          {
+            "input": "2\n1",
+            "expected": "2",
+            "hidden": true
+          },
+          {
+            "input": "2\n2",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "2\n3",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "2\n4",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "2\n5",
+            "expected": "10",
+            "hidden": true
+          },
+          {
+            "input": "2\n6",
+            "expected": "12",
+            "hidden": true
+          },
+          {
+            "input": "2\n7",
+            "expected": "14",
+            "hidden": true
+          },
+          {
+            "input": "2\n8",
+            "expected": "16",
+            "hidden": true
+          },
+          {
+            "input": "2\n9",
+            "expected": "18",
+            "hidden": true
+          },
+          {
+            "input": "3\n1",
+            "expected": "3",
+            "hidden": true
+          },
+          {
+            "input": "3\n2",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "3\n3",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "3\n4",
+            "expected": "2",
+            "hidden": true
+          },
+          {
+            "input": "3\n5",
+            "expected": "3",
+            "hidden": true
+          },
+          {
+            "input": "3\n6",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "3\n7",
+            "expected": "5",
+            "hidden": true
+          },
+          {
+            "input": "3\n8",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "3\n9",
+            "expected": "7",
+            "hidden": true
+          },
+          {
+            "input": "4\n1",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "4\n2",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "4\n3",
+            "expected": "2",
+            "hidden": true
+          },
+          {
+            "input": "4\n4",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "4\n5",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "4\n6",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "4\n7",
+            "expected": "10",
+            "hidden": true
+          },
+          {
+            "input": "4\n8",
+            "expected": "12",
+            "hidden": true
+          },
+          {
+            "input": "4\n9",
+            "expected": "14",
+            "hidden": true
+          },
+          {
+            "input": "5\n1",
+            "expected": "5",
+            "hidden": true
+          },
+          {
+            "input": "5\n2",
+            "expected": "10",
+            "hidden": true
+          },
+          {
+            "input": "5\n3",
+            "expected": "3",
+            "hidden": true
+          },
+          {
+            "input": "5\n4",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "5\n5",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "5\n6",
+            "expected": "2",
+            "hidden": true
+          },
+          {
+            "input": "5\n7",
+            "expected": "3",
+            "hidden": true
+          },
+          {
+            "input": "5\n8",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "5\n9",
+            "expected": "5",
+            "hidden": true
+          },
+          {
+            "input": "6\n1",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "6\n2",
+            "expected": "12",
+            "hidden": true
+          },
+          {
+            "input": "6\n3",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "6\n4",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "6\n5",
+            "expected": "2",
+            "hidden": true
+          },
+          {
+            "input": "6\n6",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "6\n7",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "6\n8",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "6\n9",
+            "expected": "10",
+            "hidden": true
+          },
+          {
+            "input": "7\n1",
+            "expected": "7",
+            "hidden": true
+          },
+          {
+            "input": "7\n2",
+            "expected": "14",
+            "hidden": true
+          },
+          {
+            "input": "7\n3",
+            "expected": "5",
+            "hidden": true
+          },
+          {
+            "input": "7\n4",
+            "expected": "10",
+            "hidden": true
+          },
+          {
+            "input": "7\n5",
+            "expected": "3",
+            "hidden": true
+          },
+          {
+            "input": "7\n6",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "7\n7",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "7\n8",
+            "expected": "2",
+            "hidden": true
+          },
+          {
+            "input": "7\n9",
+            "expected": "3",
+            "hidden": true
+          },
+          {
+            "input": "8\n1",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "8\n2",
+            "expected": "16",
+            "hidden": true
+          },
+          {
+            "input": "8\n3",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "8\n4",
+            "expected": "12",
+            "hidden": true
+          },
+          {
+            "input": "8\n5",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "8\n6",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "8\n7",
+            "expected": "2",
+            "hidden": true
+          },
+          {
+            "input": "8\n8",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "8\n9",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "9\n1",
+            "expected": "9",
+            "hidden": true
+          },
+          {
+            "input": "9\n2",
+            "expected": "18",
+            "hidden": true
+          },
+          {
+            "input": "9\n3",
+            "expected": "7",
+            "hidden": true
+          },
+          {
+            "input": "9\n4",
+            "expected": "14",
+            "hidden": true
+          },
+          {
+            "input": "9\n5",
+            "expected": "5",
+            "hidden": true
+          },
+          {
+            "input": "9\n6",
+            "expected": "10",
+            "hidden": true
+          },
+          {
+            "input": "9\n7",
+            "expected": "3",
+            "hidden": true
+          },
+          {
+            "input": "9\n8",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "9\n9",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "1000000000\n1",
+            "expected": "1000000000",
+            "hidden": true
+          },
+          {
+            "input": "999999999\n1000000000",
+            "expected": "2",
+            "hidden": true
+          }
+        ],
+        "source": {
+          "competition": "ВсОШ по информатике",
+          "year": 2022,
+          "stage": "школьный",
+          "region": "Сириус, I группа регионов",
+          "grades": "9–11",
+          "date": "2022-10-25",
+          "task_number": 2,
+          "url": "https://tasks.olimpiada.ru/upload/files/tasks/73/2022/task-info-9;11-gr1-sch-sirius-22-23.pdf",
+          "page": 2,
+          "accessed": "2026-10-17"
+        },
+        "pack_task_id": "vsosh-9-11-v1/central",
+        "difficulty_reason": "Геометрическая формула, вырожденные прямоугольники; O(1)."
+      }
+    },
+    {
+      "title": "Качели · 2024",
+      "statement_md": "Трое детей масс A, B, C садятся на два конца качелей: один против двух. Можно добавить камень на одну сторону.\n\n**Ввод:** A, B, C, D по строкам, 1…10⁹.\n\n**Вывод:** минимальная неотрицательная масса камня для разницы масс не более D.\n\n*ВсОШ, школьный этап, Москва, 2024, 9–11 классы. [Источник, задача 1](https://xn--b1ayi3a.xn--l1afu.xn--p1ai/upload/files/Arhive_tasks/2024-25/school/iikt/tasks-iikt-9-11-sch-msk-24-25.pdf#page=1). Условие сокращено; ввод и вывод — стандартные.*",
+      "difficulty": "easy",
+      "check_type": "tests",
+      "languages": [
+        "python",
+        "cpp"
+      ],
+      "config": {
+        "time_limit_ms": 3000,
+        "memory_limit_mb": 256,
+        "tests": [
+          {
+            "input": "30\n40\n35\n10",
+            "expected": "15"
+          },
+          {
+            "input": "30\n20\n45\n10",
+            "expected": "0"
+          },
+          {
+            "input": "1\n1\n1\n1",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "1000000000\n1000000000\n1000000000\n1",
+            "expected": "999999999",
+            "hidden": true
+          },
+          {
+            "input": "301176315\n32569738\n470140056\n196202919",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "712403269\n130500545\n520234964\n958014690",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "851631721\n562125443\n569638892\n560027282",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "808969135\n596032094\n594207388\n918731826",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "354126017\n630419505\n189312991\n512837534",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "993469631\n550819401\n426128805\n590508400",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "604998897\n92762770\n191566989\n761329168",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "198955834\n175650667\n271451161\n338170848",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "971056871\n482589714\n819844075\n606407287",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "146605235\n761526288\n912019032\n4657919",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "350976463\n191263281\n857747028\n13420965",
+            "expected": "302086319",
+            "hidden": true
+          },
+          {
+            "input": "596004337\n90515347\n839457333\n387114539",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "347173299\n409735128\n546228971\n367769392",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "531572448\n966186553\n407136824\n824199797",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "176238236\n258373423\n330830708\n346407853",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "378819899\n430455637\n858278396\n344651679",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "460836278\n324645667\n392964113\n75635285",
+            "expected": "181138217",
+            "hidden": true
+          },
+          {
+            "input": "148702896\n831595903\n849500377\n614413864",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "186608241\n903249451\n609840147\n774485306",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "972954083\n378371075\n447356657\n405464292",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "41489580\n309932368\n672547106\n315847858",
+            "expected": "5277300",
+            "hidden": true
+          },
+          {
+            "input": "329446030\n170188034\n327199411\n458530115",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "822357214\n727174968\n497073811\n87901748",
+            "expected": "313989817",
+            "hidden": true
+          },
+          {
+            "input": "164525281\n739994568\n449089057\n5973954",
+            "expected": "120406276",
+            "hidden": true
+          },
+          {
+            "input": "310941236\n527900419\n824041564\n527601675",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "974354621\n854548485\n379503809\n136881874",
+            "expected": "122815799",
+            "hidden": true
+          },
+          {
+            "input": "94565130\n824501466\n133597905\n412174460",
+            "expected": "184163971",
+            "hidden": true
+          },
+          {
+            "input": "188977212\n366675776\n100391976\n698569126",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "523457033\n907733099\n162565844\n62163726",
+            "expected": "159546496",
+            "hidden": true
+          },
+          {
+            "input": "210412602\n665764062\n533563356\n989105375",
+            "expected": "0",
+            "hidden": true
+          }
+        ],
+        "source": {
+          "competition": "ВсОШ по информатике",
+          "year": 2024,
+          "stage": "школьный",
+          "region": "Москва",
+          "grades": "9–11",
+          "date": "2024-10-22",
+          "task_number": 1,
+          "url": "https://xn--b1ayi3a.xn--l1afu.xn--p1ai/upload/files/Arhive_tasks/2024-25/school/iikt/tasks-iikt-9-11-sch-msk-24-25.pdf",
+          "page": 1,
+          "accessed": "2026-10-17"
+        },
+        "pack_task_id": "vsosh-9-11-v1/swings",
+        "difficulty_reason": "Перебор трёх разбиений; O(1)."
+      }
+    },
+    {
+      "title": "Наборы пирожных · 2020",
+      "statement_md": "Все A круассанов и B эклеров надо упаковать: коробка содержит либо два круассана и эклер, либо круассан и два эклера.\n\n**Ввод:** A, B по строкам, 1…10⁹.\n\n**Вывод:** количества коробок первого и второго типов либо -1.\n\n*ВсОШ, школьный этап, Москва, 2020, 9–11 классы. [Источник, задача 2](https://vos.olimpiada.ru/upload/files/Arhive_tasks/2020-21/school/iikt/tasks-iikt-9-11-sch-msk-20-21.pdf#page=2). Условие сокращено; ввод и вывод — стандартные.*",
+      "difficulty": "easy",
+      "check_type": "tests",
+      "languages": [
+        "python",
+        "cpp"
+      ],
+      "config": {
+        "time_limit_ms": 3000,
+        "memory_limit_mb": 256,
+        "tests": [
+          {
+            "input": "4\n5",
+            "expected": "1 2"
+          },
+          {
+            "input": "5\n3",
+            "expected": "-1"
+          },
+          {
+            "input": "919953836\n840799072",
+            "expected": "333036200 253881436",
+            "hidden": true
+          },
+          {
+            "input": "727313683\n7811493",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "204976579\n630591780",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "290551233\n660615654",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "50381551\n679180100",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "93323699\n190537534",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "607763972\n514307714",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "699102987\n241497402",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "232578195\n94889918",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "312385154\n88169986",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "902036080\n300493339",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "240172752\n256620569",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "509418003\n674610370",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "894313760\n489820909",
+            "expected": "432935537 28442686",
+            "hidden": true
+          },
+          {
+            "input": "916221823\n285575788",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "385817190\n976536735",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "30655719\n771725201",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "294818955\n384441602",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "601435533\n57989818",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "810228179\n169479303",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "731357502\n537483075",
+            "expected": "308410643 114536216",
+            "hidden": true
+          },
+          {
+            "input": "209958489\n478179989",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "171778076\n244488876",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "563165537\n967311719",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "642502492\n64321808",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "936757076\n419153268",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "924929767\n109688272",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "677484183\n938709499",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "260617493\n534897547",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "146901953\n114682112",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "1\n1",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "1\n2",
+            "expected": "0 1",
+            "hidden": true
+          },
+          {
+            "input": "2\n1",
+            "expected": "1 0",
+            "hidden": true
+          },
+          {
+            "input": "2\n2",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "1\n3",
+            "expected": "-1",
+            "hidden": true
+          },
+          {
+            "input": "999999999\n999999999",
+            "expected": "333333333 333333333",
+            "hidden": true
+          },
+          {
+            "input": "1000000000\n1",
+            "expected": "-1",
+            "hidden": true
+          }
+        ],
+        "source": {
+          "competition": "ВсОШ по информатике",
+          "year": 2020,
+          "stage": "школьный",
+          "region": "Москва",
+          "grades": "9–11",
+          "date": null,
+          "task_number": 2,
+          "url": "https://vos.olimpiada.ru/upload/files/Arhive_tasks/2020-21/school/iikt/tasks-iikt-9-11-sch-msk-20-21.pdf",
+          "page": 2,
+          "accessed": "2026-10-17"
+        },
+        "pack_task_id": "vsosh-9-11-v1/pastries",
+        "difficulty_reason": "Система линейных уравнений, проверка целочисленности; O(1)."
+      }
+    },
+    {
+      "title": "Пробежка · 2021",
+      "statement_md": "Перед каждой пробежкой запас наушников увеличивается на A минут; неиспользованное сохраняется без ограничений. Пробежка в день i длится B+i−1 минут.\n\n**Ввод:** A, B по строкам, 1…10⁹.\n\n**Вывод:** первый день, когда заряда не хватит на всю пробежку.\n\n*ВсОШ, муниципальный этап, Москва, 2021, 9–11 классы. [Источник, задача 2](https://vos.olimpiada.ru/upload/files/Arhive_tasks/2021-22/mun/iikt/tasks-iikt-9-11-mun-msk-21-22.pdf#page=2). Условие сокращено; ввод и вывод — стандартные.*",
+      "difficulty": "easy",
+      "check_type": "tests",
+      "languages": [
+        "python",
+        "cpp"
+      ],
+      "config": {
+        "time_limit_ms": 3000,
+        "memory_limit_mb": 256,
+        "tests": [
+          {
+            "input": "42\n40",
+            "expected": "6"
+          },
+          {
+            "input": "21690297\n559652594",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "606017453\n978811209",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "359526240\n459270382",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "864075634\n140839420",
+            "expected": "1446472430",
+            "hidden": true
+          },
+          {
+            "input": "52830532\n189577573",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "818711333\n569394363",
+            "expected": "498633942",
+            "hidden": true
+          },
+          {
+            "input": "287632337\n715063095",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "162707043\n268003547",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "291282787\n38593909",
+            "expected": "505377758",
+            "hidden": true
+          },
+          {
+            "input": "614100552\n134964210",
+            "expected": "958272686",
+            "hidden": true
+          },
+          {
+            "input": "14983229\n853118392",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "514621142\n670555119",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "591475535\n919529971",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "25717824\n652715156",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "823368721\n991307379",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "880717981\n575773341",
+            "expected": "609889282",
+            "hidden": true
+          },
+          {
+            "input": "571584521\n747744322",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "108787650\n124569625",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "880609235\n237831019",
+            "expected": "1285556434",
+            "hidden": true
+          },
+          {
+            "input": "652257419\n631700109",
+            "expected": "41114622",
+            "hidden": true
+          },
+          {
+            "input": "658436534\n25122950",
+            "expected": "1266627170",
+            "hidden": true
+          },
+          {
+            "input": "944323092\n37968220",
+            "expected": "1812709746",
+            "hidden": true
+          },
+          {
+            "input": "235510188\n212575341",
+            "expected": "45869696",
+            "hidden": true
+          },
+          {
+            "input": "521313756\n475107251",
+            "expected": "92413012",
+            "hidden": true
+          },
+          {
+            "input": "815168866\n193370032",
+            "expected": "1243597670",
+            "hidden": true
+          },
+          {
+            "input": "718705666\n925238521",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "708359749\n727108868",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "511902815\n878897363",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "780501892\n878623571",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "927034279\n872407371",
+            "expected": "109253818",
+            "hidden": true
+          },
+          {
+            "input": "1\n1",
+            "expected": "2",
+            "hidden": true
+          },
+          {
+            "input": "1\n2",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "2\n1",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "1000000000\n1",
+            "expected": "2000000000",
+            "hidden": true
+          }
+        ],
+        "source": {
+          "competition": "ВсОШ по информатике",
+          "year": 2021,
+          "stage": "муниципальный",
+          "region": "Москва",
+          "grades": "9–11",
+          "date": "2021-12-19",
+          "task_number": 2,
+          "url": "https://vos.olimpiada.ru/upload/files/Arhive_tasks/2021-22/mun/iikt/tasks-iikt-9-11-mun-msk-21-22.pdf",
+          "page": 2,
+          "accessed": "2026-10-17"
+        },
+        "pack_task_id": "vsosh-9-11-v1/running",
+        "difficulty_reason": "Сумма арифметической прогрессии и строгая граница; O(1)."
+      }
+    },
+    {
+      "title": "Лука в кинотеатре · 2022",
+      "statement_md": "Фильмы длительности a и b показывают без перерывов с момента 0. Прошло t минут.\n\n**Ввод:** a,b,t по строкам; 1≤a,b≤2·10⁹, 0≤t≤2·10¹⁸.\n\n**Вывод:** минимальное ожидание нового показа в любом зале; если он начинается сейчас — 0.\n\n*ВсОШ, школьный этап, Сириус, II группа регионов, 2022, 9–11 классы. [Источник, задача 1](https://tasks.olimpiada.ru/upload/files/tasks/73/2022/task-info-9;11-gr2-sch-sirius-22-23.pdf#page=1). Условие сокращено; ввод и вывод — стандартные.*",
+      "difficulty": "easy",
+      "check_type": "tests",
+      "languages": [
+        "python",
+        "cpp"
+      ],
+      "config": {
+        "time_limit_ms": 3000,
+        "memory_limit_mb": 256,
+        "tests": [
+          {
+            "input": "3\n7\n10",
+            "expected": "2"
+          },
+          {
+            "input": "5\n5\n10",
+            "expected": "0"
+          },
+          {
+            "input": "1662807461\n1343110874\n1911776527982382424",
+            "expected": "882984152",
+            "hidden": true
+          },
+          {
+            "input": "1392398396\n1521189771\n1243385592625239616",
+            "expected": "697712376",
+            "hidden": true
+          },
+          {
+            "input": "1693097882\n1408574428\n1289612365134996622",
+            "expected": "1017757318",
+            "hidden": true
+          },
+          {
+            "input": "1997390744\n603077915\n1692710690565375371",
+            "expected": "381268679",
+            "hidden": true
+          },
+          {
+            "input": "1872032885\n1116224809\n444559966738905909",
+            "expected": "817658664",
+            "hidden": true
+          },
+          {
+            "input": "816452596\n1914225543\n458958831027632524",
+            "expected": "746964926",
+            "hidden": true
+          },
+          {
+            "input": "932173974\n241080306\n972371379757202103",
+            "expected": "231552957",
+            "hidden": true
+          },
+          {
+            "input": "1793463573\n1241309708\n711754044507744266",
+            "expected": "164440126",
+            "hidden": true
+          },
+          {
+            "input": "473755699\n1031173105\n1773027129147953447",
+            "expected": "346553297",
+            "hidden": true
+          },
+          {
+            "input": "1718112323\n1828354299\n11293304168642509",
+            "expected": "1042433238",
+            "hidden": true
+          },
+          {
+            "input": "946485412\n1356977858\n1129664476483571456",
+            "expected": "574268560",
+            "hidden": true
+          },
+          {
+            "input": "765070138\n1130043002\n1622671311403041646",
+            "expected": "498514688",
+            "hidden": true
+          },
+          {
+            "input": "1050868086\n1393139327\n256018878781385388",
+            "expected": "142900377",
+            "hidden": true
+          },
+          {
+            "input": "1685249266\n158580447\n1895996075317822408",
+            "expected": "113415449",
+            "hidden": true
+          },
+          {
+            "input": "1735195646\n1885936328\n582742165496376160",
+            "expected": "681567582",
+            "hidden": true
+          },
+          {
+            "input": "1819284092\n1133683708\n749713839233896664",
+            "expected": "1054179664",
+            "hidden": true
+          },
+          {
+            "input": "1330748174\n245689107\n1657106080305590532",
+            "expected": "58777680",
+            "hidden": true
+          },
+          {
+            "input": "415667971\n1076551976\n1055857428428341644",
+            "expected": "207721744",
+            "hidden": true
+          },
+          {
+            "input": "265856828\n1332964408\n399976698361394452",
+            "expected": "154979164",
+            "hidden": true
+          },
+          {
+            "input": "1201965717\n1618634365\n608553913670218354",
+            "expected": "334284781",
+            "hidden": true
+          },
+          {
+            "input": "737739643\n969628303\n1750563226905953893",
+            "expected": "328643466",
+            "hidden": true
+          },
+          {
+            "input": "930984041\n555441216\n579153941999179852",
+            "expected": "377417606",
+            "hidden": true
+          },
+          {
+            "input": "1766546338\n824673134\n1624555185630576386",
+            "expected": "244343876",
+            "hidden": true
+          },
+          {
+            "input": "331997718\n1272518819\n661056246244019059",
+            "expected": "14622785",
+            "hidden": true
+          },
+          {
+            "input": "1018011203\n631045857\n1677077390287120416",
+            "expected": "579043338",
+            "hidden": true
+          },
+          {
+            "input": "432961812\n813358328\n323368653505267929",
+            "expected": "307729599",
+            "hidden": true
+          },
+          {
+            "input": "301022319\n436551413\n1239768284321852213",
+            "expected": "78830675",
+            "hidden": true
+          },
+          {
+            "input": "531577694\n1176589936\n1043861437775753991",
+            "expected": "268680319",
+            "hidden": true
+          },
+          {
+            "input": "1619597634\n266576833\n43789262268328820",
+            "expected": "131371323",
+            "hidden": true
+          },
+          {
+            "input": "17825334\n970881423\n1376425889517350803",
+            "expected": "15748433",
+            "hidden": true
+          }
+        ],
+        "source": {
+          "competition": "ВсОШ по информатике",
+          "year": 2022,
+          "stage": "школьный",
+          "region": "Сириус, II группа регионов",
+          "grades": "9–11",
+          "date": null,
+          "task_number": 1,
+          "url": "https://tasks.olimpiada.ru/upload/files/tasks/73/2022/task-info-9;11-gr2-sch-sirius-22-23.pdf",
+          "page": 1,
+          "accessed": "2026-10-17"
+        },
+        "pack_task_id": "vsosh-9-11-v1/cinema",
+        "difficulty_reason": "Остатки от деления без округления через float; O(1)."
+      }
+    },
+    {
+      "title": "Треугольник из палочек · 2022",
+      "statement_md": "Из палочек a,b,c можно составить треугольник. За операцию от каждой убирают единицу длины.\n\n**Ввод:** a,b,c по строкам, 1…10⁹; исходный треугольник невырожденный.\n\n**Вывод:** минимум операций до невозможности составить невырожденный треугольник; нулевая палочка исчезает.\n\n*ВсОШ, школьный этап, Сириус, IV группа регионов, 2022, 9–11 классы. [Источник, задача 1](https://tasks.olimpiada.ru/upload/files/tasks/73/2022/task-info-9;11-gr4-sch-sirius-22-23.pdf#page=1). Условие сокращено; ввод и вывод — стандартные.*",
+      "difficulty": "easy",
+      "check_type": "tests",
+      "languages": [
+        "python",
+        "cpp"
+      ],
+      "config": {
+        "time_limit_ms": 3000,
+        "memory_limit_mb": 256,
+        "tests": [
+          {
+            "input": "10\n18\n12",
+            "expected": "4"
+          },
+          {
+            "input": "289219447\n385200909\n643152740",
+            "expected": "31267616",
+            "hidden": true
+          },
+          {
+            "input": "317536121\n612687638\n554244134",
+            "expected": "259092617",
+            "hidden": true
+          },
+          {
+            "input": "412123272\n663116036\n953976151",
+            "expected": "121263157",
+            "hidden": true
+          },
+          {
+            "input": "149972444\n949487156\n928677364",
+            "expected": "129162652",
+            "hidden": true
+          },
+          {
+            "input": "521606182\n293102435\n586195125",
+            "expected": "228513492",
+            "hidden": true
+          },
+          {
+            "input": "483414948\n168976862\n371838730",
+            "expected": "57400644",
+            "hidden": true
+          },
+          {
+            "input": "474890941\n599846861\n210604569",
+            "expected": "85648649",
+            "hidden": true
+          },
+          {
+            "input": "66318633\n51513836\n92707232",
+            "expected": "25125237",
+            "hidden": true
+          },
+          {
+            "input": "862729095\n677169239\n289682108",
+            "expected": "104122252",
+            "hidden": true
+          },
+          {
+            "input": "142680562\n168856365\n84799898",
+            "expected": "58624095",
+            "hidden": true
+          },
+          {
+            "input": "414379304\n459328301\n165593802",
+            "expected": "120644805",
+            "hidden": true
+          },
+          {
+            "input": "103951784\n543187065\n518857648",
+            "expected": "79622367",
+            "hidden": true
+          },
+          {
+            "input": "323838722\n412539967\n611391724",
+            "expected": "124986965",
+            "hidden": true
+          },
+          {
+            "input": "582375230\n534776326\n438944175",
+            "expected": "391345271",
+            "hidden": true
+          },
+          {
+            "input": "99765145\n926091389\n980185065",
+            "expected": "45671469",
+            "hidden": true
+          },
+          {
+            "input": "822531659\n198558026\n970305185",
+            "expected": "50784500",
+            "hidden": true
+          },
+          {
+            "input": "81464572\n788283468\n772538447",
+            "expected": "65719551",
+            "hidden": true
+          },
+          {
+            "input": "138939214\n553769003\n442482536",
+            "expected": "27652747",
+            "hidden": true
+          },
+          {
+            "input": "479713358\n594895035\n594128562",
+            "expected": "478946885",
+            "hidden": true
+          },
+          {
+            "input": "862040243\n505241521\n995430477",
+            "expected": "371851287",
+            "hidden": true
+          },
+          {
+            "input": "775681729\n486428025\n506960875",
+            "expected": "217707171",
+            "hidden": true
+          },
+          {
+            "input": "245792854\n803057015\n681645098",
+            "expected": "124380937",
+            "hidden": true
+          },
+          {
+            "input": "620706007\n660407198\n774148497",
+            "expected": "506964708",
+            "hidden": true
+          },
+          {
+            "input": "716471085\n716844945\n814901311",
+            "expected": "618414719",
+            "hidden": true
+          },
+          {
+            "input": "41646594\n222093195\n242060888",
+            "expected": "21678901",
+            "hidden": true
+          },
+          {
+            "input": "932312049\n365971192\n918134050",
+            "expected": "351793193",
+            "hidden": true
+          },
+          {
+            "input": "306235784\n452165692\n561925008",
+            "expected": "196476468",
+            "hidden": true
+          },
+          {
+            "input": "969728138\n503643585\n719452346",
+            "expected": "253367793",
+            "hidden": true
+          },
+          {
+            "input": "404386631\n738856164\n891779383",
+            "expected": "251463412",
+            "hidden": true
+          },
+          {
+            "input": "25209892\n885471150\n905774787",
+            "expected": "4906255",
+            "hidden": true
+          }
+        ],
+        "source": {
+          "competition": "ВсОШ по информатике",
+          "year": 2022,
+          "stage": "школьный",
+          "region": "Сириус, IV группа регионов",
+          "grades": "9–11",
+          "date": "2022-10-28",
+          "task_number": 1,
+          "url": "https://tasks.olimpiada.ru/upload/files/tasks/73/2022/task-info-9;11-gr4-sch-sirius-22-23.pdf",
+          "page": 1,
+          "accessed": "2026-10-17"
+        },
+        "pack_task_id": "vsosh-9-11-v1/sticks",
+        "difficulty_reason": "Строгое неравенство треугольника после одинакового уменьшения; O(1)."
+      }
+    },
+    {
+      "title": "Раскрашенный куб · 2022",
+      "statement_md": "Куб стороны n покрасили снаружи и распилили на единичные кубики.\n\n**Ввод:** n (2…1000), f (0…3) по строкам.\n\n**Вывод:** сколько кубиков имеют ровно f окрашенных граней.\n\n*ВсОШ, школьный этап, Сириус, IV группа регионов, 2022, 9–11 классы. [Источник, задача 2](https://tasks.olimpiada.ru/upload/files/tasks/73/2022/task-info-9;11-gr4-sch-sirius-22-23.pdf#page=2). Условие сокращено; ввод и вывод — стандартные.*",
+      "difficulty": "easy",
+      "check_type": "tests",
+      "languages": [
+        "python",
+        "cpp"
+      ],
+      "config": {
+        "time_limit_ms": 3000,
+        "memory_limit_mb": 256,
+        "tests": [
+          {
+            "input": "3\n1",
+            "expected": "6"
+          },
+          {
+            "input": "994\n0",
+            "expected": "976191488",
+            "hidden": true
+          },
+          {
+            "input": "206\n2",
+            "expected": "2448",
+            "hidden": true
+          },
+          {
+            "input": "750\n1",
+            "expected": "3357024",
+            "hidden": true
+          },
+          {
+            "input": "866\n2",
+            "expected": "10368",
+            "hidden": true
+          },
+          {
+            "input": "671\n1",
+            "expected": "2685366",
+            "hidden": true
+          },
+          {
+            "input": "289\n0",
+            "expected": "23639903",
+            "hidden": true
+          },
+          {
+            "input": "826\n3",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "714\n3",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "793\n1",
+            "expected": "3754086",
+            "hidden": true
+          },
+          {
+            "input": "535\n1",
+            "expected": "1704534",
+            "hidden": true
+          },
+          {
+            "input": "537\n1",
+            "expected": "1717350",
+            "hidden": true
+          },
+          {
+            "input": "755\n0",
+            "expected": "426957777",
+            "hidden": true
+          },
+          {
+            "input": "448\n2",
+            "expected": "5352",
+            "hidden": true
+          },
+          {
+            "input": "437\n0",
+            "expected": "82312875",
+            "hidden": true
+          },
+          {
+            "input": "38\n0",
+            "expected": "46656",
+            "hidden": true
+          },
+          {
+            "input": "294\n0",
+            "expected": "24897088",
+            "hidden": true
+          },
+          {
+            "input": "758\n2",
+            "expected": "9072",
+            "hidden": true
+          },
+          {
+            "input": "115\n0",
+            "expected": "1442897",
+            "hidden": true
+          },
+          {
+            "input": "277\n0",
+            "expected": "20796875",
+            "hidden": true
+          },
+          {
+            "input": "267\n2",
+            "expected": "3180",
+            "hidden": true
+          },
+          {
+            "input": "952\n2",
+            "expected": "11400",
+            "hidden": true
+          },
+          {
+            "input": "157\n2",
+            "expected": "1860",
+            "hidden": true
+          },
+          {
+            "input": "673\n2",
+            "expected": "8052",
+            "hidden": true
+          },
+          {
+            "input": "695\n3",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "752\n3",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "149\n1",
+            "expected": "129654",
+            "hidden": true
+          },
+          {
+            "input": "678\n3",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "284\n3",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "834\n2",
+            "expected": "9984",
+            "hidden": true
+          },
+          {
+            "input": "264\n2",
+            "expected": "3144",
+            "hidden": true
+          },
+          {
+            "input": "2\n0",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "2\n1",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "2\n2",
+            "expected": "0",
+            "hidden": true
+          },
+          {
+            "input": "2\n3",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "3\n0",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "3\n1",
+            "expected": "6",
+            "hidden": true
+          },
+          {
+            "input": "3\n2",
+            "expected": "12",
+            "hidden": true
+          },
+          {
+            "input": "3\n3",
+            "expected": "8",
+            "hidden": true
+          },
+          {
+            "input": "1000\n0",
+            "expected": "994011992",
+            "hidden": true
+          },
+          {
+            "input": "1000\n1",
+            "expected": "5976024",
+            "hidden": true
+          },
+          {
+            "input": "1000\n2",
+            "expected": "11976",
+            "hidden": true
+          },
+          {
+            "input": "1000\n3",
+            "expected": "8",
+            "hidden": true
+          }
+        ],
+        "source": {
+          "competition": "ВсОШ по информатике",
+          "year": 2022,
+          "stage": "школьный",
+          "region": "Сириус, IV группа регионов",
+          "grades": "9–11",
+          "date": "2022-10-28",
+          "task_number": 2,
+          "url": "https://tasks.olimpiada.ru/upload/files/tasks/73/2022/task-info-9;11-gr4-sch-sirius-22-23.pdf",
+          "page": 2,
+          "accessed": "2026-10-17"
+        },
+        "pack_task_id": "vsosh-9-11-v1/cube",
+        "difficulty_reason": "Подсчёт внутренности, граней, рёбер и вершин; O(1)."
+      }
+    },
+    {
+      "title": "Пара-тройка конфет · 2023",
+      "statement_md": "В непрозрачной упаковке три конфеты двух видов, оба вида обязательно присутствуют. Нужно гарантированно получить n конфет одного вида.\n\n**Ввод:** n (1…10⁹).\n\n**Вывод:** минимальное число упаковок, достаточное при любом их содержимом.\n\n*ВсОШ, школьный этап, Москва, 2023, 9–11 классы. [Источник, задача 1](https://xn--b1ayi3a.xn--l1afu.xn--p1ai/upload/files/Arhive_tasks/2023-24/school/iikt/tasks-iikt-7-8-sch-msk-23-24.pdf#page=1). Условие сокращено; ввод и вывод — стандартные.*",
+      "difficulty": "easy",
+      "check_type": "tests",
+      "languages": [
+        "python",
+        "cpp"
+      ],
+      "config": {
+        "time_limit_ms": 3000,
+        "memory_limit_mb": 256,
+        "tests": [
+          {
+            "input": "3",
+            "expected": "2"
+          },
+          {
+            "input": "4",
+            "expected": "3"
+          },
+          {
+            "input": "87961553",
+            "expected": "58641035",
+            "hidden": true
+          },
+          {
+            "input": "909363474",
+            "expected": "606242316",
+            "hidden": true
+          },
+          {
+            "input": "917025876",
+            "expected": "611350584",
+            "hidden": true
+          },
+          {
+            "input": "725627740",
+            "expected": "483751827",
+            "hidden": true
+          },
+          {
+            "input": "53550724",
+            "expected": "35700483",
+            "hidden": true
+          },
+          {
+            "input": "56357522",
+            "expected": "37571681",
+            "hidden": true
+          },
+          {
+            "input": "111343009",
+            "expected": "74228673",
+            "hidden": true
+          },
+          {
+            "input": "252006916",
+            "expected": "168004611",
+            "hidden": true
+          },
+          {
+            "input": "395282580",
+            "expected": "263521720",
+            "hidden": true
+          },
+          {
+            "input": "52654120",
+            "expected": "35102747",
+            "hidden": true
+          },
+          {
+            "input": "713624463",
+            "expected": "475749642",
+            "hidden": true
+          },
+          {
+            "input": "831176243",
+            "expected": "554117495",
+            "hidden": true
+          },
+          {
+            "input": "920358461",
+            "expected": "613572307",
+            "hidden": true
+          },
+          {
+            "input": "434889559",
+            "expected": "289926373",
+            "hidden": true
+          },
+          {
+            "input": "20492542",
+            "expected": "13661695",
+            "hidden": true
+          },
+          {
+            "input": "635588103",
+            "expected": "423725402",
+            "hidden": true
+          },
+          {
+            "input": "646502047",
+            "expected": "431001365",
+            "hidden": true
+          },
+          {
+            "input": "735453854",
+            "expected": "490302569",
+            "hidden": true
+          },
+          {
+            "input": "322855146",
+            "expected": "215236764",
+            "hidden": true
+          },
+          {
+            "input": "598510013",
+            "expected": "399006675",
+            "hidden": true
+          },
+          {
+            "input": "953724252",
+            "expected": "635816168",
+            "hidden": true
+          },
+          {
+            "input": "524406116",
+            "expected": "349604077",
+            "hidden": true
+          },
+          {
+            "input": "168227859",
+            "expected": "112151906",
+            "hidden": true
+          },
+          {
+            "input": "322731700",
+            "expected": "215154467",
+            "hidden": true
+          },
+          {
+            "input": "751224549",
+            "expected": "500816366",
+            "hidden": true
+          },
+          {
+            "input": "339508977",
+            "expected": "226339318",
+            "hidden": true
+          },
+          {
+            "input": "411855882",
+            "expected": "274570588",
+            "hidden": true
+          },
+          {
+            "input": "87312270",
+            "expected": "58208180",
+            "hidden": true
+          },
+          {
+            "input": "556526978",
+            "expected": "371017985",
+            "hidden": true
+          },
+          {
+            "input": "757584060",
+            "expected": "505056040",
+            "hidden": true
+          },
+          {
+            "input": "1",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "2",
+            "expected": "1",
+            "hidden": true
+          },
+          {
+            "input": "3",
+            "expected": "2",
+            "hidden": true
+          },
+          {
+            "input": "4",
+            "expected": "3",
+            "hidden": true
+          },
+          {
+            "input": "5",
+            "expected": "3",
+            "hidden": true
+          },
+          {
+            "input": "6",
+            "expected": "4",
+            "hidden": true
+          },
+          {
+            "input": "1000000000",
+            "expected": "666666667",
+            "hidden": true
+          }
+        ],
+        "source": {
+          "competition": "ВсОШ по информатике",
+          "year": 2023,
+          "stage": "школьный",
+          "region": "Москва",
+          "grades": "9–11",
+          "date": "2023-10-24",
+          "task_number": 1,
+          "url": "https://xn--b1ayi3a.xn--l1afu.xn--p1ai/upload/files/Arhive_tasks/2023-24/school/iikt/tasks-iikt-7-8-sch-msk-23-24.pdf",
+          "page": 1,
+          "accessed": "2026-10-17"
+        },
+        "pack_task_id": "vsosh-9-11-v1/candies",
+        "difficulty_reason": "Худшее распределение видов между упаковками; O(1)."
+      }
+    }
+  ]
+}

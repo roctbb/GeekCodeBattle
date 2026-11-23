@@ -95,6 +95,7 @@ def create_app(config=None) -> Flask:
     from .routes.executor import executor_bp
     from .routes.integrations import integrations_bp
     from .routes.results import results_bp
+    from .routes.course_planner import planner_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(battles_bp)
@@ -105,6 +106,8 @@ def create_app(config=None) -> Flask:
     app.register_blueprint(executor_bp)
     app.register_blueprint(integrations_bp)
     app.register_blueprint(results_bp)
+    app.register_blueprint(planner_bp)
+    app.register_blueprint(planner_bp, url_prefix='/api/integrations/course-planner/v1', name='course_planner_api')
 
     @socketio.on("subscribe")
     def handle_subscribe(data):

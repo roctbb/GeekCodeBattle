@@ -1,0 +1,24 @@
+{
+  "repository": "codingprojects_lessons",
+  "revision": "61c4322df6187d90056431323cdb0ffed28ba4b4",
+  "edition": "grade8_2026",
+  "chapter": "02-Protsedurnyy-C",
+  "files": {
+    "конспекты/grade8_2026/02-Protsedurnyy-C/01-Pervye-programmy-na-C/01-Zachem-nam-vtoroy-yazyk.md": "05799ae1e5586993915138c0b5847092274e4f4fc9b616eb516646a62b0ec09c",
+    "конспекты/grade8_2026/02-Protsedurnyy-C/01-Pervye-programmy-na-C/02-Stavim-instrumenty.md": "39d31aa339837c75fbc16b31f6cae6d4ca6c569a10e09c3e87f0852b77b5a6bd",
+    "конспекты/grade8_2026/02-Protsedurnyy-C/01-Pervye-programmy-na-C/03-Pervaya-programma.md": "dd8a045b5bcd7fd1912c1e55cf1b942e1d758f21d116b89a71946cf0c6f1bf87",
+    "конспекты/grade8_2026/02-Protsedurnyy-C/01-Pervye-programmy-na-C/04-Peremennye-i-tipy-dannyh.md": "d4d90f6f660e8e394b23d656a7379826970dec8ec2e9c096a1c69e81d92334b0",
+    "конспекты/grade8_2026/02-Protsedurnyy-C/01-Pervye-programmy-na-C/05-Vvod-vyvod-i-arifmetika.md": "36f5b6c381333ccfcd67aa0744c96d1c7ac5c7660142715164456b9ab883d909",
+    "конспекты/grade8_2026/02-Protsedurnyy-C/01-Pervye-programmy-na-C/06-Vetvleniya.md": "d52bc4783ee07662596f5ae8e34e7aca8fca993c3c526599ea8b38c96ea60809",
+    "конспекты/grade8_2026/02-Protsedurnyy-C/01-Pervye-programmy-na-C/07-Tsikly.md": "f3e62adbdd610c9501e9d182119309acf0d8b08d7d66acbb14960166d98e000b",
+    "конспекты/grade8_2026/02-Protsedurnyy-C/01-Pervye-programmy-na-C/08-Ischem-oshibku-otladchikom.md": "021b632449ed7c34c2935fabd7ade8eb887cccfd681cb78dbe13c8dce231a59e",
+    "конспекты/grade8_2026/02-Protsedurnyy-C/01-Pervye-programmy-na-C/09-Funktsii.md": "732e62faae861fc86bc567cb5313a18b7008f9b3c53a7b444f92284b0ef30494",
+    "конспекты/grade8_2026/02-Protsedurnyy-C/01-Pervye-programmy-na-C/10-Peredacha-po-ssylke.md": "98e2a2fbf3fc05383141bfd053731e40bb995c5f418aa2f7178072127f9a7e4c",
+    "конспекты/grade8_2026/02-Protsedurnyy-C/02-Massivy-stroki-i-fayly/01-Massivy.md": "05621ee3afa31c0c5b491f1ac90960b24ab52125b2097dd2b10180627edabaa4",
+    "конспекты/grade8_2026/02-Protsedurnyy-C/02-Massivy-stroki-i-fayly/02-Massivy-i-funktsii.md": "74ceb207f7dfb699121e1689664374aff0ef1d39e585d101bec8a105a363142e",
+    "конспекты/grade8_2026/02-Protsedurnyy-C/02-Massivy-stroki-i-fayly/03-Matritsy.md": "c6b574bea5c2ac49c42a2f3763c38826b08c6eaee7400a5f3a61bdb27fc5547d",
+    "конспекты/grade8_2026/02-Protsedurnyy-C/02-Massivy-stroki-i-fayly/04-Stroki-kak-massivy-simvolov.md": "46edd21359ca2459c6fe90239264f84889de2333ec0515956ab49133bba61719",
+    "конспекты/grade8_2026/02-Protsedurnyy-C/02-Massivy-stroki-i-fayly/05-Svoi-funktsii-dlya-strok.md": "f93e55c50c8f064235474f79966c9695e5c9812b996b65daf3fc72f1e33f3e92",
+    "конспекты/grade8_2026/02-Protsedurnyy-C/02-Massivy-stroki-i-fayly/06-Fayly.md": "30f47ef0bb3af1287a2802d1d3d9180d7d7a8999dc39afb361078a181294f826"
+  }
+}
