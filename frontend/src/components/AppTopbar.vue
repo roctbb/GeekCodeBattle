@@ -76,7 +76,7 @@ function onKeydown(event) {
   if (next !== undefined) { event.preventDefault(); available[next]?.focus() }
 }
 watch(avatarUrl, () => { avatarFailed.value = false })
-watch(() => [props.navigationKey, props.teacherPage, props.resultsActive, props.me?.id], () => close())
+watch([() => props.navigationKey, () => props.teacherPage, () => props.resultsActive, () => props.me?.id], () => close())
 onMounted(() => document.addEventListener('pointerdown', outside))
 onUnmounted(() => document.removeEventListener('pointerdown', outside))
 </script>

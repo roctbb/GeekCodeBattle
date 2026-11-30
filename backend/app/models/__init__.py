@@ -1,6 +1,8 @@
 from .execution import BattleExecution, ExecutionArtifact
+from .cooperative import (CooperativeGame, CooperativeReward, CooperativeStudyFocus,
+                          CooperativeTaskStudy, CooperativeSubmissionTiming)
 from .user import User
-from .battle import Battle, BattleMember
+from .battle import Battle, BattleMember, BattleGuardBinding
 from .task import Task, BattleTask
 from .task_package import TaskPackage, TaskPackageTask, BattleTaskPackage
 from .queue import QueueEntry
@@ -15,6 +17,12 @@ __all__ = [
     "User",
     "Battle",
     "BattleMember",
+    "BattleGuardBinding",
+    "CooperativeGame",
+    "CooperativeReward",
+    "CooperativeStudyFocus",
+    "CooperativeTaskStudy",
+    "CooperativeSubmissionTiming",
     "Task",
     "BattleTask",
     "TaskPackage",

@@ -1,0 +1,253 @@
+from datetime import datetime, timedelta, timezone
+from uuid import UUID, uuid4
+
+import pytest
+
+from test_flow import login_dev
+
+
+@pytest.fixture
+def fair(app, monkeypatch):
+    from app.services import guard_client
+    teacher, student = app.test_client(), app.test_client()
+    login_dev(teacher, '2', 'Teacher', 'teacher')
+    user = login_dev(student, '4', 'Student', 'student')
+    calls, used = [], set()
+    state = {'failure': None, 'pending': False, 'evidence': {}}
+
+    def guard(path, actor_id=None, **payload):
+        calls.append((path, actor_id, payload))
+        if state['failure']:
+            raise guard_client.GuardUnavailable(state['failure'])
+        if path == 'rooms':
+            return {'items': [{'id': 'room-a', 'name': '409'}]}
+        if path == 'proofs/start':
+            return {'state': 'ready', 'items': [{'id': str(uuid4()), 'token': 'one-use',
+                                                'url': 'https://lan.example/v1/browser-proof'}]}
+        if path == 'proofs/consume':
+            if state['pending']:
+                raise guard_client.GuardUnavailable('restriction_pending')
+            if payload['proof_id'] in used:
+                raise guard_client.GuardUnavailable('proof_not_ready')
+            used.add(payload['proof_id'])
+            at = datetime.now(timezone.utc).isoformat()
+            expected = payload['restriction']
+            return {'user_id': payload['user_id'], 'authorized': True, 'method': 'browser_lan_proof',
+                    'restriction_id': expected.get('id', 'restriction-one'), 'device_id': 'device-a',
+                    'router_id': 'router-a', 'session_id': 'session-a', 'proved_at': at, 'last_confirmed_at': at,
+                    **state['evidence']}
+        return {'ok': True}
+
+    monkeypatch.setattr(guard_client, 'call', guard)
+    battle = teacher.post('/api/v1/battles', json={'title': 'Fair'}).json['id']
+    assert teacher.put(f'/api/v1/battles/{battle}/invite', json={'code': 'FAIR123'}).status_code == 200
+    configured = teacher.put(f'/api/v1/battles/{battle}/fair-mode', json={'fair_mode': True, 'guard_room_id': 'room-a', 'actor_id': 999})
+    assert configured.status_code == 200, configured.json
+    assert teacher.post(f'/api/v1/battles/{battle}/open-lobby').status_code == 200
+    return teacher, student, user, battle, calls, state
+
+
+def proof_headers(response):
+    assert response.status_code == 428, response.json
+    proof = response.json['guard_proof']
+    return {'X-Guard-Ticket': proof['ticket'], 'X-Guard-Proofs': ','.join(p['id'] for p in proof['items'])}
+
+
+def join(student):
+    body = {'code': 'FAIR123'}
+    headers = proof_headers(student.post('/api/v1/battles/join', json=body))
+    response = student.post('/api/v1/battles/join', json=body, headers=headers)
+    assert response.status_code == 200, response.json
+    return headers
+
+
+def test_join_requires_fresh_one_use_proof_bound_to_operation_and_browser(app, fair):
+    from app.extensions import db
+    from app.models import BattleMember, BattleGuardBinding
+    teacher, student, user, battle, calls, state = fair
+    headers = proof_headers(student.post('/api/v1/battles/join', json={'code': 'FAIR123'}))
+    with app.app_context():
+        assert db.session.get(BattleMember, (UUID(battle), UUID(user['id']))) is None
+    # A ticket cannot authorize a different URL or a different browser session.
+    assert student.post(f'/api/v1/battles/{battle}/queue/join', json={'code': 'FAIR123'}, headers=headers).status_code == 403
+    other_browser = app.test_client()
+    login_dev(other_browser, '4', 'Student', 'student')
+    assert other_browser.post('/api/v1/battles/join', json={'code': 'FAIR123'}, headers=headers).status_code == 403
+    assert student.post('/api/v1/battles/join', json={'code': 'FAIR123'}, headers=headers).status_code == 200
+    assert student.post('/api/v1/battles/join', json={'code': 'FAIR123'}, headers=headers).status_code == 403
+    with app.app_context():
+        binding = db.session.get(BattleGuardBinding, (UUID(battle), UUID(user['id'])))
+        assert (binding.device_id, binding.router_id) == ('device-a', 'router-a')
+    assert all(actor == 2 for path, actor, payload in calls if path in {'rooms', 'proofs/start', 'proofs/consume'})
+    assert all(payload['user_id'] == 4 and payload['battle_id'] == battle for path, actor, payload in calls if path.startswith('proofs/'))
+
+
+def test_current_members_and_reconnects_still_need_proofs(fair):
+    teacher, student, user, battle, calls, state = fair
+    join(student)
+    for method, path in [('get', f'/battles/{battle}'), ('get', f'/battles/{battle}/queue'),
+                         ('get', f'/battles/{battle}/my-room'), ('get', f'/me/results/{battle}'),
+                         ('get', '/me/state'), ('post', f'/battles/{battle}/queue/ready'),
+                         ('post', f'/battles/{battle}/queue/join')]:
+        response = getattr(student, method)('/api/v1' + path)
+        assert response.status_code == 428, (path, response.json)
+        assert response.headers['Cache-Control'] == 'no-store'
+    path = f'/api/v1/battles/{battle}'
+    headers = proof_headers(student.get(path))
+    assert student.get(path, headers=headers).status_code == 200
+    assert calls[-1][2]['restriction'] == {'id': 'restriction-one', 'device_id': 'device-a', 'router_id': 'router-a'}
+    assert teacher.get(path).status_code == 200
+
+
+@pytest.mark.parametrize('failure', ['unavailable', 'enforcement_unavailable', 'different_device', 'exam_network_required'])
+def test_guard_failure_never_admits_student(fair, failure):
+    teacher, student, user, battle, calls, state = fair
+    headers = proof_headers(student.post('/api/v1/battles/join', json={'code': 'FAIR123'}))
+    state['failure'] = failure
+    assert student.post('/api/v1/battles/join', json={'code': 'FAIR123'}, headers=headers).status_code >= 400
+    state['failure'] = None
+    assert teacher.get(f'/api/v1/battles/{battle}/queue').json['entries'] == []
+
+
+@pytest.mark.parametrize('evidence', [
+    {'user_id': 5}, {'authorized': False}, {'method': 'public_ip'}, {'restriction_id': None},
+    {'proved_at': (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()},
+    {'last_confirmed_at': (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()},
+])
+def test_untrusted_or_stale_evidence_is_rejected(fair, evidence):
+    teacher, student, user, battle, calls, state = fair
+    headers = proof_headers(student.post('/api/v1/battles/join', json={'code': 'FAIR123'}))
+    state['evidence'] = evidence
+    assert student.post('/api/v1/battles/join', json={'code': 'FAIR123'}, headers=headers).status_code == 403
+
+
+def test_pending_policy_can_retry_same_proof_before_any_admission(fair):
+    teacher, student, user, battle, calls, state = fair
+    body = {'code': 'FAIR123'}
+    headers = proof_headers(student.post('/api/v1/battles/join', json=body))
+    state['pending'] = True
+    response = student.post('/api/v1/battles/join', json=body, headers=headers)
+    assert response.status_code == 409 and response.json['error']['code'] == 'guard_restriction_pending'
+    assert teacher.get(f'/api/v1/battles/{battle}/queue').json['entries'] == []
+    state['pending'] = False
+    assert student.post('/api/v1/battles/join', json=body, headers=headers).status_code == 200
+
+
+def test_leave_and_finish_release_only_battle_lease_and_failed_release_retries(app, fair):
+    from app.extensions import db
+    from app.models import BattleGuardBinding
+    from app.services.guard_service import flush_releases
+    teacher, student, user, battle, calls, state = fair
+    join(student)
+    state['failure'] = 'unavailable'
+    assert student.post(f'/api/v1/battles/{battle}/queue/leave').status_code == 200
+    with app.app_context():
+        assert BattleGuardBinding.query.one().released is True
+    state['failure'] = None
+    with app.app_context():
+        flush_releases()
+        assert BattleGuardBinding.query.count() == 0
+    assert calls[-1] == ('restrictions/sync', None, {'renew': [], 'release': ['restriction-one']})
+    join(student)
+    assert teacher.post(f'/api/v1/battles/{battle}/finish').status_code == 200
+    assert student.get(f'/api/v1/me/results/{battle}').status_code == 200
+    with app.app_context():
+        assert BattleGuardBinding.query.count() == 0
+
+
+def test_settings_require_teacher_room_access_and_closed_lobby(fair):
+    teacher, student, user, battle, calls, state = fair
+    path = f'/api/v1/battles/{battle}/fair-mode'
+    assert student.put(path, json={'fair_mode': False}).status_code == 403
+    assert teacher.put(path, json={'fair_mode': False}).status_code == 409
+    assert student.get('/api/v1/guard/rooms').status_code == 403
+    draft = teacher.post('/api/v1/battles', json={'title': 'Draft'}).json['id']
+    assert teacher.put(f'/api/v1/battles/{draft}/fair-mode', json={'fair_mode': True, 'guard_room_id': 'room-b'}).status_code == 403
+    assert teacher.put(f'/api/v1/battles/{draft}/fair-mode', json={'fair_mode': 'true'}).status_code == 422
+
+
+def test_stop_during_proof_consumption_cannot_admit_student(app, fair, monkeypatch):
+    from app.extensions import db
+    from app.models import Battle, BattleGuardBinding
+    from app.services import guard_client
+    teacher, student, user, battle, calls, state = fair
+    headers = proof_headers(student.post('/api/v1/battles/join', json={'code': 'FAIR123'}))
+    original = guard_client.call
+    def stop_before_return(path, actor_id=None, **payload):
+        result = original(path, actor_id, **payload)
+        if path == 'proofs/consume':
+            row = db.session.get(Battle, UUID(battle))
+            row.status = 'stopped'
+            row.guard_version += 1
+            db.session.commit()
+        return result
+    monkeypatch.setattr(guard_client, 'call', stop_before_return)
+    assert student.post('/api/v1/battles/join', json={'code': 'FAIR123'}, headers=headers).status_code == 409
+    with app.app_context():
+        assert BattleGuardBinding.query.count() == 0
+    assert calls[-1][0] == 'restrictions/sync'
+
+
+def test_socket_scopes_require_separate_lan_proof(app, fair):
+    from app.extensions import socketio
+    teacher, student, user, battle, calls, state = fair
+    join(student)
+    sock = socketio.test_client(app, flask_test_client=student)
+    scopes = {'battle_id': battle}
+    reply = sock.emit('subscribe', scopes, callback=True)
+    proof = reply['guard_proof']
+    guard = {'ticket': proof['ticket'], 'proof_ids': [p['id'] for p in proof['items']]}
+    assert sock.emit('subscribe', {**scopes, 'guard': guard}, callback=True)['status'] == 'subscribed'
+    assert 'error' in sock.emit('subscribe', {**scopes, 'guard': guard}, callback=True)
+    sock.disconnect()
+
+
+def test_active_room_read_submit_run_and_match_cannot_bypass_guard(app, fair):
+    from test_reliability import setup_room
+    from app.extensions import db
+    from app.models import Battle, User, BattleGuardBinding
+    teacher, student, user, battle, calls, state = fair
+    teacher, active_battle, players, room = setup_room(app)
+    pupil, identity = players[0]
+    with app.app_context():
+        row = db.session.get(Battle, UUID(active_battle))
+        row.fair_mode, row.guard_room_id, row.guard_actor_id = True, 'room-a', 2
+        db.session.get(User, UUID(identity['id'])).external_id = '40'
+        db.session.commit()
+    for method, path in [('get', f"/rooms/{room['room_id']}"), ('get', f"/rooms/{room['room_id']}/submissions"), ('post', f"/rooms/{room['room_id']}/submit"),
+                         ('post', f"/rooms/{room['room_id']}/runs"), ('post', f"/rooms/{room['room_id']}/surrender"),
+                         ('get', f"/matches/{room['match_id']}"), ('get', f"/matches/{room['match_id']}/participants")]:
+        assert getattr(pupil, method)('/api/v1' + path).status_code == 428
+    path = f"/api/v1/rooms/{room['room_id']}"
+    headers = proof_headers(pupil.get(path))
+    assert pupil.get(path, headers=headers).status_code == 200
+    assert teacher.post(f'/api/v1/battles/{active_battle}/stop').status_code == 200
+    with app.app_context():
+        assert BattleGuardBinding.query.filter_by(battle_id=UUID(active_battle)).count() == 0
+    assert pupil.get(path).status_code == 200
+
+
+def test_guard_transport_uses_dedicated_signed_key_and_never_redirects(app, monkeypatch):
+    import jwt
+    from types import SimpleNamespace
+    from app.services import guard_client
+    app.config.update(GUARD_URL='https://guard.example', GUARD_SERVICE_SECRET='test-battle-key-' * 3)
+    calls = []
+    def post(url, **kwargs):
+        calls.append((url, kwargs))
+        return SimpleNamespace(status_code=200, content=b'{}', json=lambda: {'items': []})
+    monkeypatch.setattr(guard_client.requests, 'post', post)
+    with app.app_context():
+        assert guard_client.call('rooms', 2) == {'items': []}
+        url, options = calls[0]
+        claims = jwt.decode(options['headers']['Authorization'][7:], app.config['GUARD_SERVICE_SECRET'],
+                            algorithms=['HS256'], audience='guard:battles')
+        assert claims['sub'] == 'geekcodebattle'
+        assert claims['exp'] - claims['iat'] == 30
+        assert options['json'] == {'actor_id': 2}
+        assert options['allow_redirects'] is False and options['timeout'] == (3, 5)
+        assert url == 'https://guard.example/api/v1/internal/battles/network/rooms'
+        app.config['GUARD_URL'] = 'https://guard.example/unsafe'
+        with pytest.raises(guard_client.GuardUnavailable):
+            guard_client.call('rooms', 2)
+    assert len(calls) == 1

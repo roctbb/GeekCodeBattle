@@ -41,3 +41,10 @@ it('opens interface settings inside the same panel and closes on an outside clic
   await wrapper.vm.$nextTick()
   expect(wrapper.get('.account-trigger').attributes('aria-expanded')).toBe('false')
 })
+
+it('keeps the menu open when polling refreshes the same user',async()=>{
+  wrapper=mount(AppTopbar,{props:{me}})
+  await wrapper.get('.account-trigger').trigger('click')
+  await wrapper.setProps({me:{...me}})
+  expect(wrapper.get('.account-trigger').attributes('aria-expanded')).toBe('true')
+})

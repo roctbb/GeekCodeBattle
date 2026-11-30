@@ -26,7 +26,7 @@
               <th>Дата</th>
               <th>Решено</th>
               <th>Посылки</th>
-              <th>Очки</th>
+              <th>Очки / урон</th>
               <th></th>
             </tr>
           </thead>
@@ -62,7 +62,7 @@
               </td>
               <td>
                 <strong>{{ row.points }}</strong
-                ><span class="small text-muted d-block"
+                ><span v-if="row.battle.mode==='cooperative'" class="small text-muted d-block">Урон башен</span><span v-else class="small text-muted d-block"
                   >Рейтинг {{ row.rating_delta >= 0 ? '+' : ''
                   }}{{ row.rating_delta }}</span
                 >

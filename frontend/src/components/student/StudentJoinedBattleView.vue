@@ -8,6 +8,7 @@
             <h2 class="h4 mb-1">{{ battle.title }}</h2>
             <p class="text-muted mb-0 d-flex flex-wrap align-items-center gap-2">
               <span class="status-pill">{{ battleStatus(battle.status) }}</span>
+              <span v-if="battle.fair_mode" class="status-pill">Честный режим · сеть exam</span>
               <span>ID: {{ shortId(battle.id) }}</span>
             </p>
           </div>

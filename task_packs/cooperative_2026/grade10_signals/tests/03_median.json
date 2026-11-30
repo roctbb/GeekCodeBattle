@@ -1,0 +1,36 @@
+[
+  {
+    "input": "3 7 5 5 5 5\n",
+    "expected": "5.0\n"
+  },
+  {
+    "input": "1 9 2 8 3 7\n",
+    "expected": "5.0\n"
+  },
+  {
+    "input": "1 2 3 4 5 6\n",
+    "expected": "3.5\n"
+  },
+  {
+    "input": "7 7 7 7 7 7\n",
+    "expected": "7.0\n"
+  },
+  {
+    "input": "9 1 7 3 5 5\n",
+    "expected": "5.0\n"
+  },
+  {
+    "input": "1 1 1 1000000 1000000 1000000\n",
+    "expected": "500000.5\n"
+  },
+  {
+    "input": "1000000 999999 999998 999997 999996 999995\n",
+    "expected": "999997.5\n",
+    "hidden": true
+  },
+  {
+    "input": "1 1 2 2 2 2\n",
+    "expected": "2.0\n",
+    "hidden": true
+  }
+]

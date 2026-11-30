@@ -1,0 +1,231 @@
+"""One-use, operation-bound LAN proofs protect every active student request."""
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from flask import abort, current_app, jsonify, request, session
+from itsdangerous import BadData, URLSafeTimedSerializer
+
+from ..extensions import db
+from ..models import Battle, BattleGuardBinding, Room, Match
+from ..utils import as_uuid
+from . import guard_client
+
+LIVE = {'lobby_open', 'running'}
+MESSAGE = 'Подключитесь к сети exam выбранного кабинета и авторизуйте это устройство в Guard.'
+
+
+def denied(message=MESSAGE, status=403, code='guard_authorization_required'):
+    response = jsonify(error={'message': message, 'code': code})
+    response.status_code = status
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def guard_error(error):
+    messages = {
+        'restriction_pending': ('Guard применяет ограничение интернета…', 409, 'guard_restriction_pending'),
+        'different_device': ('Батл привязан к другому устройству. Вернитесь на исходное устройство в сети exam.', 403, 'guard_authorization_required'),
+        'restriction_busy': ('Предыдущий вход ещё обрабатывается. Повторите через три минуты.', 409, 'guard_authorization_required'),
+        'enforcement_unavailable': ('Guard не может ограничить интернет в этой сети. Обратитесь к преподавателю.', 409, 'guard_authorization_required'),
+    }
+    if error.reason in messages:
+        return denied(*messages[error.reason])
+    if error.reason in {'forbidden', 'identity_refresh_required', 'device_not_authorized', 'exam_network_required',
+                        'invalid_proof', 'fresh_observation_required', 'restriction_missing'}:
+        return denied()
+    return denied('Не удалось проверить сеть через Guard. Повторите попытку.', 503)
+
+
+def serializer():
+    return URLSafeTimedSerializer(current_app.secret_key, salt='codebattle-guard')
+
+
+def context(battle, user):
+    return [str(battle.id), str(user.id), battle.guard_version, battle.guard_room_id,
+            battle.guard_actor_id, session.get('guard_nonce')]
+
+
+def require_access(battle, user, *, operation=None, ticket=None, proof_ids=None):
+    if not battle or not battle.fair_mode or battle.status not in LIVE or user.role in {'teacher', 'admin'}:
+        return
+    if not battle.guard_room_id or not battle.guard_actor_id:
+        abort(denied('Для честного режима преподаватель должен выбрать кабинет Guard.', 409))
+    session.setdefault('guard_nonce', str(uuid4()))
+    operation = operation or [request.method, request.path]
+    original = context(battle, user)
+    binding = db.session.get(BattleGuardBinding, (battle.id, user.id))
+    if binding and binding.released:
+        abort(denied('Guard ещё снимает предыдущее ограничение. Повторите вход через несколько секунд.', 409))
+    expected = ({'id': binding.restriction_id, 'device_id': binding.device_id, 'router_id': binding.router_id}
+                if binding else {})
+    payload = dict(battle_id=str(battle.id), user_id=external_id(user), room_id=battle.guard_room_id)
+    actor = battle.guard_actor_id
+    # Network calls must not hold Battle/scoring locks.
+    db.session.rollback()
+    if not ticket:
+        client_id = str(uuid4())
+        try:
+            data = guard_client.call('proofs/start', actor, client_id=client_id, **payload,
+                                     **({'router_id': expected['router_id']} if expected else {}))
+        except guard_client.GuardUnavailable as error:
+            abort(guard_error(error))
+        items = data.get('items')
+        if data.get('state') != 'ready' or not isinstance(items, list) or not 1 <= len(items) <= 4:
+            abort(denied('Нет доступного роутера с сетью exam. Проверьте настройки Guard.', 503))
+        if any(not isinstance(item, dict) or any(not isinstance(item.get(key), str) or not item[key]
+               for key in ('id', 'url', 'token')) for item in items):
+            abort(denied('Guard вернул неверные данные проверки.', 503))
+        ticket = serializer().dumps({'context': original, 'operation': operation, 'expected': expected,
+                                     'client_id': client_id, 'proof_ids': [item['id'] for item in items]})
+        response = jsonify(guard_proof={'ticket': ticket, 'items': items})
+        response.status_code = 428
+        response.headers['Cache-Control'] = 'no-store'
+        abort(response)
+    if (not isinstance(ticket, str) or len(ticket) > 4096 or not isinstance(proof_ids, list)
+            or not 1 <= len(proof_ids) <= 4 or any(not isinstance(p, str) or not 1 <= len(p) <= 36 for p in proof_ids)):
+        abort(denied())
+    try:
+        claims = serializer().loads(ticket, max_age=45)
+        if (claims['context'] != original or claims['operation'] != operation or claims['expected'] != expected
+                or not set(proof_ids) <= set(claims['proof_ids'])):
+            abort(denied())
+    except (BadData, KeyError, TypeError):
+        abort(denied('Подтверждение Guard истекло. Повторите действие.'))
+    candidate = None
+    for proof_id in dict.fromkeys(proof_ids):
+        try:
+            data = guard_client.call('proofs/consume', actor, **payload, client_id=claims['client_id'],
+                                     proof_id=proof_id, restriction=expected)
+        except guard_client.GuardUnavailable as error:
+            if error.reason == 'proof_not_ready':
+                continue
+            abort(guard_error(error))
+        if valid_evidence(data, payload['user_id'], expected):
+            candidate = data
+            break
+    if not candidate:
+        abort(denied())
+    from .scoring_service import lock_scoring
+    lock_scoring()
+    db.session.refresh(battle)
+    db.session.refresh(user)
+    binding = db.session.get(BattleGuardBinding, (battle.id, user.id), populate_existing=True)
+    if (context(battle, user) != original or battle.status not in LIVE or not battle.fair_mode
+            or (expected and not binding)
+            or (binding and (binding.released or binding.restriction_id != candidate['restriction_id']))):
+        db.session.rollback()
+        release_unclaimed(candidate['restriction_id'])
+        abort(denied('Условия батла изменились. Повторите вход.', 409))
+    if not binding:
+        binding = BattleGuardBinding(battle_id=battle.id, user_id=user.id,
+            restriction_id=candidate['restriction_id'], device_id=candidate['device_id'],
+            router_id=candidate['router_id'], released=False)
+        db.session.add(binding)
+    db.session.commit()
+
+
+def external_id(user):
+    try:
+        value = int(user.external_id)
+        if value <= 0:
+            raise ValueError()
+        return value
+    except (ValueError, TypeError):
+        abort(denied('Для честного режима войдите через GeekClass.', 403))
+
+
+def valid_evidence(data, user_id, expected):
+    if data.get('user_id') != user_id or data.get('authorized') is not True or data.get('method') != 'browser_lan_proof':
+        return False
+    if any(not isinstance(data.get(key), str) or not 1 <= len(data[key]) <= 36
+           for key in ('session_id', 'device_id', 'router_id', 'restriction_id')):
+        return False
+    if expected and (data['restriction_id'], data['device_id'], data['router_id']) != (
+            expected['id'], expected['device_id'], expected['router_id']):
+        return False
+    try:
+        at = datetime.now(timezone.utc)
+        return all(0 <= (at - datetime.fromisoformat(data[key].replace('Z', '+00:00'))).total_seconds() <= ttl
+                   for key, ttl in (('proved_at', 45), ('last_confirmed_at', 20)))
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return False
+
+
+def release_unclaimed(handle):
+    if not BattleGuardBinding.query.filter_by(restriction_id=handle, released=False).first():
+        try:
+            guard_client.call('restrictions/sync', renew=[], release=[handle])
+        except guard_client.GuardUnavailable:
+            current_app.logger.warning('Guard orphan lease will expire: %s', handle)
+
+
+def mark_released(battle_id, user_id=None):
+    query = BattleGuardBinding.query.filter_by(battle_id=battle_id)
+    if user_id:
+        query = query.filter_by(user_id=user_id)
+    query.update({'released': True}, synchronize_session=False)
+
+
+def flush_releases():
+    handles = [row.restriction_id for row in BattleGuardBinding.query.filter_by(released=True).all()]
+    db.session.rollback()
+    for offset in range(0, len(handles), 200):
+        chunk = handles[offset:offset + 200]
+        try:
+            guard_client.call('restrictions/sync', renew=[], release=chunk)
+        except guard_client.GuardUnavailable as error:
+            current_app.logger.warning('Guard release failed: %s', error.reason)
+            return
+        BattleGuardBinding.query.filter(BattleGuardBinding.restriction_id.in_(chunk),
+                                       BattleGuardBinding.released.is_(True)).delete(synchronize_session=False)
+        db.session.commit()
+
+
+def request_guard():
+    from ..auth import current_user
+    from ..access import can_read_battle, can_read_room, can_read_match
+    from .battles_service import get_battle_or_none
+    user = current_user()
+    if not user or user.role in {'teacher', 'admin'} or not request.endpoint:
+        return
+    session.setdefault('guard_nonce', str(uuid4()))
+    if request.endpoint == 'queue.queue_leave':
+        return  # Leaving must remain possible when LAN access is lost.
+    values = request.view_args or {}
+    battle = None
+    if request.endpoint == 'battles.join_by_invite':
+        from .invites_service import normalize_invite
+        data = request.get_json(silent=True)
+        code = normalize_invite(data.get('code')) if isinstance(data, dict) else None
+        battle = Battle.query.filter_by(invite_code=code).first() if code else None
+    elif values.get('battle_id'):
+        battle = get_battle_or_none(values['battle_id'])
+        if battle and not can_read_battle(user, battle):
+            # queue/join can admit a new member, but still needs the right invite.
+            data = request.get_json(silent=True)
+            from .invites_service import normalize_invite
+            if (request.endpoint != 'queue.queue_join' or not isinstance(data, dict)
+                    or not battle.invite_code or normalize_invite(data.get('code')) != battle.invite_code):
+                return
+    elif values.get('room_id') or values.get('match_id'):
+        try:
+            if values.get('room_id'):
+                room = db.session.get(Room, as_uuid(values['room_id']))
+                allowed = can_read_room(user, room)
+            else:
+                match = db.session.get(Match, as_uuid(values['match_id']))
+                allowed = can_read_match(user, match)
+                room = db.session.get(Room, match.room_id) if match else None
+            battle = db.session.get(Battle, room.battle_id) if room and allowed else None
+        except (ValueError, TypeError, AttributeError):
+            return
+    elif request.endpoint == 'auth.my_state':
+        from .player_state import player_state
+        state = player_state(user)
+        battle = get_battle_or_none(state['battle_id']) if state['battle_id'] else None
+    if battle and battle.mode == 'cooperative' and request.endpoint in {'battles.join_by_invite', 'queue.queue_join'}:
+        from ..models import BattleMember
+        if not db.session.get(BattleMember, (battle.id, user.id)) and BattleMember.query.filter_by(battle_id=battle.id).count() >= 6:
+            return  # Admission rejects a full lobby before installing a device restriction.
+    require_access(battle, user, ticket=request.headers.get('X-Guard-Ticket'),
+                   proof_ids=request.headers.get('X-Guard-Proofs', '').split(','))

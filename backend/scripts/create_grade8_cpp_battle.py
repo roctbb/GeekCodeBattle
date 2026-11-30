@@ -141,7 +141,7 @@ def create_battle(packs,teacher_id,*,replace_lesson_tasks=False):
                     continue
                 config={**row['config'],'_package':{k:pack.get(k) for k in ('name','description','version')}}
                 task=Task(id=task_id,title=row['title'],statement_md=row['statement_md'],difficulty=level,
-                          check_type='tests',config_json=config,created_by=teacher_id)
+                          check_type='tests',config_json=config,languages=row['languages'],created_by=teacher_id)
                 db.session.add(task); db.session.flush()
                 db.session.add(TaskPackageTask(package_id=package_id,task_id=task_id))
                 db.session.add(BattleTask(battle_id=battle_id,task_id=task_id))

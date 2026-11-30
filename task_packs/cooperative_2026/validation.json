@@ -1,0 +1,165 @@
+{
+  "valid": true,
+  "tasks": 21,
+  "tests": 168,
+  "public_tests": 126,
+  "hidden_tests": 42,
+  "languages": [
+    "Python 3",
+    "C++17"
+  ],
+  "starters_compile": true,
+  "import_smoke": [
+    {
+      "grade": 10,
+      "tasks": 12,
+      "exported": true,
+      "cooperative_start": true,
+      "open_tests_per_task": 6,
+      "language": "python"
+    },
+    {
+      "grade": 8,
+      "tasks": 9,
+      "exported": true,
+      "cooperative_start": true,
+      "open_tests_per_task": 6,
+      "language": "cpp"
+    }
+  ],
+  "regression": {
+    "checks": 11,
+    "description": "Границы, неоднозначность, веса, ведущие нули, переполнение и пустые поля"
+  },
+  "results": [
+    {
+      "task": "cooperative-2026/grade10_signals/01_window",
+      "tests": 8,
+      "max_seconds": 0.0536,
+      "total_seconds": 0.327
+    },
+    {
+      "task": "cooperative-2026/grade10_signals/02_hamming",
+      "tests": 8,
+      "max_seconds": 0.0524,
+      "total_seconds": 0.3171
+    },
+    {
+      "task": "cooperative-2026/grade10_signals/03_median",
+      "tests": 8,
+      "max_seconds": 0.0449,
+      "total_seconds": 0.2994
+    },
+    {
+      "task": "cooperative-2026/grade10_signals/04_checksum",
+      "tests": 8,
+      "max_seconds": 0.0631,
+      "total_seconds": 0.3403
+    },
+    {
+      "task": "cooperative-2026/grade10_signals/05_spikes",
+      "tests": 8,
+      "max_seconds": 0.0769,
+      "total_seconds": 0.3504
+    },
+    {
+      "task": "cooperative-2026/grade10_signals/06_commands",
+      "tests": 8,
+      "max_seconds": 0.0546,
+      "total_seconds": 0.3394
+    },
+    {
+      "task": "cooperative-2026/grade10_signals/07_units",
+      "tests": 8,
+      "max_seconds": 0.0678,
+      "total_seconds": 0.3138
+    },
+    {
+      "task": "cooperative-2026/grade10_signals/08_erasure",
+      "tests": 8,
+      "max_seconds": 0.0609,
+      "total_seconds": 0.3255
+    },
+    {
+      "task": "cooperative-2026/grade10_signals/09_two_windows",
+      "tests": 8,
+      "max_seconds": 0.0706,
+      "total_seconds": 0.3286
+    },
+    {
+      "task": "cooperative-2026/grade10_signals/10_reference_frame",
+      "tests": 8,
+      "max_seconds": 0.0711,
+      "total_seconds": 0.2765
+    },
+    {
+      "task": "cooperative-2026/grade10_signals/11_calibration",
+      "tests": 8,
+      "max_seconds": 0.0371,
+      "total_seconds": 0.2362
+    },
+    {
+      "task": "cooperative-2026/grade10_signals/12_rescue",
+      "tests": 8,
+      "max_seconds": 0.0459,
+      "total_seconds": 0.2466
+    },
+    {
+      "task": "cooperative-2026/grade8_algorithms/01_kits",
+      "tests": 8,
+      "max_seconds": 0.5737,
+      "total_seconds": 0.6495
+    },
+    {
+      "task": "cooperative-2026/grade8_algorithms/02_alarms",
+      "tests": 8,
+      "max_seconds": 0.1884,
+      "total_seconds": 0.2661
+    },
+    {
+      "task": "cooperative-2026/grade8_algorithms/03_antenna",
+      "tests": 8,
+      "max_seconds": 0.1806,
+      "total_seconds": 0.2054
+    },
+    {
+      "task": "cooperative-2026/grade8_algorithms/04_energy",
+      "tests": 8,
+      "max_seconds": 0.1837,
+      "total_seconds": 0.373
+    },
+    {
+      "task": "cooperative-2026/grade8_algorithms/05_radio",
+      "tests": 8,
+      "max_seconds": 0.1808,
+      "total_seconds": 0.3014
+    },
+    {
+      "task": "cooperative-2026/grade8_algorithms/06_bridge",
+      "tests": 8,
+      "max_seconds": 0.1923,
+      "total_seconds": 0.2214
+    },
+    {
+      "task": "cooperative-2026/grade8_algorithms/07_all_types",
+      "tests": 8,
+      "max_seconds": 0.1852,
+      "total_seconds": 0.2622
+    },
+    {
+      "task": "cooperative-2026/grade8_algorithms/08_shipments",
+      "tests": 8,
+      "max_seconds": 0.1945,
+      "total_seconds": 0.2731
+    },
+    {
+      "task": "cooperative-2026/grade8_algorithms/09_quotes",
+      "tests": 8,
+      "max_seconds": 0.2484,
+      "total_seconds": 0.2894
+    }
+  ],
+  "max_case_seconds": 0.5737,
+  "total_execution_seconds": 6.5423,
+  "scope": "Локальные процессы и SQLite; рабочая БД, GeekExecutor и внешние сервисы не вызываются."
+}

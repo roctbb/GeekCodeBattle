@@ -1,0 +1,26 @@
+[
+  {
+    "input": "3 4 1\nGO 0000\nSTOP 1111\nWAIT 0011\n0001\n",
+    "expected": "UNKNOWN\n"
+  },
+  {
+    "input": "2 4 2\nGO 0000\nSTOP 1111\n0001\n",
+    "expected": "GO\n"
+  },
+  {
+    "input": "1 1 0\nC0 0\n1\n",
+    "expected": "UNKNOWN\n"
+  },
+  {
+    "input": "2 3 0\nC0 000\nC1 111\n111\n",
+    "expected": "C1\n"
+  },
+  {
+    "input": "3 4 2\nC0 0000\nC1 0011\nC2 1111\n0000\n",
+    "expected": "C0\n"
+  },
+  {
+    "input": "2 3 0\nC0 000\nC1 111\n001\n",
+    "expected": "UNKNOWN\n"
+  }
+]

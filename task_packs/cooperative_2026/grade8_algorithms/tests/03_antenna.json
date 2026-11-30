@@ -1,0 +1,36 @@
+[
+  {
+    "input": "10 3\n",
+    "expected": "4\n"
+  },
+  {
+    "input": "6 6\n",
+    "expected": "1\n"
+  },
+  {
+    "input": "1 1\n",
+    "expected": "1\n"
+  },
+  {
+    "input": "1 100000\n",
+    "expected": "1\n"
+  },
+  {
+    "input": "7 3\n",
+    "expected": "3\n"
+  },
+  {
+    "input": "12 5\n",
+    "expected": "4\n"
+  },
+  {
+    "input": "9 2\n",
+    "expected": "5\n",
+    "hidden": true
+  },
+  {
+    "input": "100000 1\n",
+    "expected": "100000\n",
+    "hidden": true
+  }
+]

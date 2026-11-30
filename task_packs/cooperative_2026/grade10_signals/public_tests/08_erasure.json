@@ -1,0 +1,26 @@
+[
+  {
+    "input": "501234567000?\n",
+    "expected": "5012345670003\n"
+  },
+  {
+    "input": "?000\n",
+    "expected": "0000\n"
+  },
+  {
+    "input": "?9\n",
+    "expected": "19\n"
+  },
+  {
+    "input": "1?\n",
+    "expected": "19\n"
+  },
+  {
+    "input": "0?00\n",
+    "expected": "0000\n"
+  },
+  {
+    "input": "12?4\n",
+    "expected": "1294\n"
+  }
+]

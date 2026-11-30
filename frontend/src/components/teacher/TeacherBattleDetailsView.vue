@@ -7,6 +7,7 @@
           <h1 class="page-title">{{ selectedBattle.title }}</h1>
           <div class="battle-context">
             <span class="status-chip" :class="`status-${status}`">{{ battleStatus(status) }}</span>
+            <span v-if="selectedBattle.fair_mode" class="status-chip">Честный режим · exam</span>
             <button v-if="selectedBattle.invite_code && status !== 'finished'" class="invite-copy" @click="copyInvite" :aria-label="`Скопировать код ${selectedBattle.invite_code}`">
               <span class="text-muted">Код входа</span><strong class="code-like">{{ selectedBattle.invite_code }}</strong><AppIcon :name="copied ? 'check' : 'copy'" />
             </button>
@@ -25,7 +26,8 @@
           @click="tab = item.id" @keydown="navigateTabs($event, item.id)">{{ item.label }}</button>
       </nav>
       <div :id="`battle-panel-${tab}`" role="tabpanel" :aria-labelledby="`battle-tab-${tab}`" class="staff-tab-panel">
-        <template v-if="tab === 'overview'">
+        <CooperativeView v-if="tab==='game' && selectedBattle.mode==='cooperative'" :key="selectedBattle.id" :battle="selectedBattle" :me-id="meId" teacher :live-state="cooperativeLiveState" :refresh-key="cooperativeRefreshKey" />
+        <template v-else-if="tab === 'overview'">
           <div v-if="needsSetup && ['draft','lobby_open','stopped'].includes(status)" class="battle-preparation">
             <div><h2 class="h6 mb-1">Подготовка к старту</h2><p class="text-muted small mb-0">Укажите код входа и подключите задачи.</p></div>
             <button :class="{ done: selectedBattle.invite_code }" @click="tab = 'settings'"><AppIcon :name="selectedBattle.invite_code ? 'check' : 'plus'" />Код входа</button>
@@ -77,12 +79,14 @@
 
         <template v-else>
           <BattleInviteSettings :battle-id="selectedBattle.id" :code="selectedBattle.invite_code" :disabled="status === 'finished'" @saved="$emit('invite-saved', $event)" />
+          <BattleFairModeSettings :battle="selectedBattle" @saved="$emit('guard-saved', $event)" />
+          <BattleCooperativeSettings v-if="selectedBattle.mode==='cooperative'" :battle="selectedBattle" @saved="$emit('updated',$event)" />
           <section class="battle-package-settings">
             <div class="staff-section-heading"><div><h2 class="h6 mb-1">Задачи батла</h2><p class="text-muted small mb-0">Подключено пакетов: {{ battlePackageIds.length }} · Задач: {{ battleTasks.length }}</p></div><button class="text-action" @click="$emit('open-packages')">Библиотека<AppIcon name="arrow-right" /></button></div>
             <label v-if="taskPackages.length > 6" class="staff-search mb-3"><span class="visually-hidden">Найти пакет</span><input v-model="packageQuery" class="form-control" type="search" placeholder="Найти пакет" /></label>
             <div v-if="filteredPackages.length" class="package-options">
               <label v-for="pack in filteredPackages" :key="pack.id" class="package-option">
-                <input type="checkbox" :checked="battlePackageIds.includes(pack.id)" :disabled="status === 'finished'" @change="togglePackage($event, pack.id)" />
+                <input type="checkbox" :checked="battlePackageIds.includes(pack.id)" :disabled="status === 'finished' || (selectedBattle.mode==='cooperative' && Boolean(selectedBattle.started_at))" @change="togglePackage($event, pack.id)" />
                 <span><strong>{{ pack.name }}</strong><small>{{ pack.task_count ?? 0 }} задач</small></span>
               </label>
             </div>
@@ -103,26 +107,30 @@ import { computed, ref, watch } from 'vue'
 import AppIcon from '../AppIcon.vue'
 import { battleStatus } from '../../labels'
 import BattleInviteSettings from './BattleInviteSettings.vue'
+import BattleFairModeSettings from './BattleFairModeSettings.vue'
 import TeacherBattleStatistics from './TeacherBattleStatistics.vue'
+import CooperativeView from '../cooperative/CooperativeView.vue'
+import BattleCooperativeSettings from './BattleCooperativeSettings.vue'
 const props = defineProps({
   section: { type: String, default: 'overview' }, refreshKey: Number,
+  cooperativeLiveState:Object,cooperativeRefreshKey:Number,meId:String,
   selectedBattle: { type: Object, default: null },
   battleTasks: { type: Array, default: () => [] }, taskPackages: { type: Array, default: () => [] },
   battlePackageIds: { type: Array, default: () => [] }, queueEntries: { type: Array, default: () => [] },
   leaderboardParticipants: { type: Array, default: () => [] }, battleLogs: { type: Array, default: () => [] }, canDelete: Boolean,
 })
-const emit = defineEmits(['update:section', 'invite-saved', 'open-student', 'back', 'open-lobby', 'start', 'stop', 'finish', 'delete-battle', 'add-package', 'remove-package', 'open-room-log', 'open-packages'])
-const sections = [{ id:'overview', label:'Обзор' }, { id:'students', label:'Ученики' }, { id:'rooms', label:'Комнаты' }, { id:'settings', label:'Настройки' }]
-const tab = computed({ get: () => sections.some(s => s.id === props.section) ? props.section : 'overview', set: value => emit('update:section', value) })
+const emit = defineEmits(['update:section', 'invite-saved', 'guard-saved', 'updated', 'open-student', 'back', 'open-lobby', 'start', 'stop', 'finish', 'delete-battle', 'add-package', 'remove-package', 'open-room-log', 'open-packages'])
+const sections = computed(()=>[{ id:'overview', label:'Обзор' }, ...(props.selectedBattle?.mode==='cooperative'?[{id:'game',label:'Общее поле'}]:[]),{ id:'students', label:'Ученики' }, { id:'rooms', label:'Комнаты' }, { id:'settings', label:'Настройки' }])
+const tab = computed({ get: () => sections.value.some(s => s.id === props.section) ? props.section : 'overview', set: value => emit('update:section', value) })
 const status = computed(() => props.selectedBattle?.status || 'draft')
 const needsSetup = computed(() => !props.selectedBattle?.invite_code || !props.battleTasks.length)
 const mainAction = computed(() => status.value === 'finished' ? null : status.value === 'running' ? { label:'Приостановить', icon:'pause', event:'stop' } : needsSetup.value ? { label:'Настроить батл', icon:'settings' } : status.value === 'draft' ? { label:'Открыть лобби', icon:'door', event:'open-lobby' } : { label:status.value === 'stopped' ? 'Продолжить' : 'Запустить', icon:'play', event:'start' })
 function primaryAction() { if (mainAction.value.event) emit(mainAction.value.event); else tab.value = 'settings' }
 function navigateTabs(event, id) {
-  const index = sections.findIndex(s => s.id === id)
-  const next = event.key === 'ArrowRight' ? (index + 1) % sections.length : event.key === 'ArrowLeft' ? (index + sections.length - 1) % sections.length : event.key === 'Home' ? 0 : event.key === 'End' ? sections.length - 1 : -1
+  const index = sections.value.findIndex(s => s.id === id)
+  const next = event.key === 'ArrowRight' ? (index + 1) % sections.value.length : event.key === 'ArrowLeft' ? (index + sections.value.length - 1) % sections.value.length : event.key === 'Home' ? 0 : event.key === 'End' ? sections.value.length - 1 : -1
   if (next < 0) return
-  event.preventDefault(); tab.value = sections[next].id
+  event.preventDefault(); tab.value = sections.value[next].id
   event.currentTarget.parentElement.querySelectorAll('[role=tab]')[next]?.focus()
 }
 const copied = ref(false), copyError = ref(''), memberQuery = ref(''), roomQuery = ref(''), packageQuery = ref(''), roomFilter = ref('current'), roomLimit = ref(20)

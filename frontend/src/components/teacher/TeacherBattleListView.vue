@@ -6,6 +6,7 @@
         <button class="btn btn-primary action-btn" :aria-expanded="showCreateBattleForm" aria-controls="create-battle" @click="$emit('toggle-create')"><AppIcon :name="showCreateBattleForm ? 'close' : 'plus'" />{{ showCreateBattleForm ? 'Закрыть' : 'Новый батл' }}</button>
       </header>
       <form v-if="showCreateBattleForm" id="create-battle" class="create-battle" @submit.prevent="$emit('create-battle')">
+        <div class="d-flex flex-wrap gap-3 mb-3"><div><label class="form-label" for="new-battle-mode">Режим</label><select id="new-battle-mode" class="form-select" :value="newBattleMode" @change="$emit('update:new-battle-mode',$event.target.value)"><option value="duel">Парные батлы</option><option value="cooperative">Оборона колонии · до 6 игроков</option></select></div><div v-if="newBattleMode==='cooperative'"><label class="form-label" for="new-battle-duration">Длительность, минут</label><input id="new-battle-duration" class="form-control" type="number" min="5" max="180" :value="newBattleDuration" @input="$emit('update:new-battle-duration',Number($event.target.value))" required /></div></div>
         <label for="new-battle-title" class="form-label">Название батла</label>
         <div class="create-battle-row">
           <input id="new-battle-title" ref="titleInput" class="form-control" :value="newBattleTitle" @input="$emit('update:new-battle-title', $event.target.value)" placeholder="Например, Циклы · 8А" required />
@@ -38,8 +39,8 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import AppIcon from '../AppIcon.vue'
 import { battleStatus } from '../../labels'
-const props = defineProps({ showCreateBattleForm: Boolean, newBattleTitle: { type:String, default:'' }, newBattlePackageIds: { type:Array, default:()=>[] }, taskPackages: { type:Array, default:()=>[] }, battles: { type:Array, default:()=>[] } })
-defineEmits(['toggle-create', 'update:new-battle-title', 'toggle-new-battle-package', 'create-battle', 'open-battle'])
+const props = defineProps({ showCreateBattleForm: Boolean, newBattleTitle: { type:String, default:'' }, newBattleMode:{type:String,default:'duel'},newBattleDuration:{type:Number,default:30},newBattlePackageIds: { type:Array, default:()=>[] }, taskPackages: { type:Array, default:()=>[] }, battles: { type:Array, default:()=>[] } })
+defineEmits(['toggle-create', 'update:new-battle-title', 'update:new-battle-mode', 'update:new-battle-duration', 'toggle-new-battle-package', 'create-battle', 'open-battle'])
 const filter = ref('current'), query = ref(''), titleInput = ref()
 const filters = [{ value:'current', label:'Текущие' }, { value:'past', label:'Прошедшие' }, { value:'all', label:'Все' }]
 const inPeriod = (battle, period) => period === 'all' || (period === 'past' ? ['stopped','finished'].includes(battle.status) : !['stopped','finished'].includes(battle.status))

@@ -2,6 +2,33 @@ from .celery_app import celery
 from .services import battles_service
 
 
+@celery.task(name='app.celery_tasks.recover_executor_deliveries_task', ignore_result=True)
+def recover_executor_deliveries_task():
+    import redis
+    from flask import current_app
+    from .services.geekexecutor import recover_deliveries
+    # A slow executor must never occupy every combat worker with retry batches.
+    lock = redis.from_url(current_app.config['REDIS_URL']).lock('geekcodebattle:delivery-recovery', timeout=90)
+    if not lock.acquire(blocking=False):
+        return 0
+    try:
+        return recover_deliveries()
+    finally:
+        lock.release()
+
+
+@celery.task(name='app.celery_tasks.tick_cooperative_task', ignore_result=True)
+def tick_cooperative_task():
+    from .services.cooperative_service import tick_all
+    return tick_all()
+
+
+@celery.task(name='app.celery_tasks.release_guard_restrictions_task')
+def release_guard_restrictions_task():
+    from .services.guard_service import flush_releases
+    flush_releases()
+
+
 @celery.task(name="app.celery_tasks.tick_all_battles_timeouts_task")
 def tick_all_battles_timeouts_task():
     finalized_total = 0

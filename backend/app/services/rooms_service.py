@@ -74,10 +74,15 @@ def get_latest_submission(match_id, student_id):
 def get_task_for_match(match):
     if not match:
         return None
+    from ..models import Battle
+    room = db.session.get(Room, match.room_id)
+    if room and db.session.get(Battle, room.battle_id).mode == 'cooperative':
+        from .cooperative_service import task_for
+        return task_for(match)
     return db.session.get(Task, match.task_id)
 
 
-def create_submission(*, match_id, student_id, language, source_code):
+def create_submission(*, match_id, student_id, language, source_code, commit=True):
     submission = Submission(
         match_id=as_uuid(match_id),
         student_id=as_uuid(student_id),
@@ -86,7 +91,10 @@ def create_submission(*, match_id, student_id, language, source_code):
         verdict="queued",
     )
     db.session.add(submission)
-    db.session.commit()
+    if commit:
+        db.session.commit()
+    else:
+        db.session.flush()
     return submission
 
 

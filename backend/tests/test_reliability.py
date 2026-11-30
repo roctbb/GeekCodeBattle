@@ -32,6 +32,7 @@ def test_socket_and_http_object_access(app):
     assert sock.emit('subscribe', {'match_id': room['match_id']}, callback=True)['error'] == 'Forbidden'
     assert sock.emit('subscribe', {'room_id': room['room_id']}, callback=True)['error'] == 'Forbidden'
     assert outsider.get(f"/api/v1/rooms/{room['room_id']}").status_code == 403
+    assert outsider.get(f"/api/v1/rooms/{room['room_id']}/submissions").status_code == 403
     assert outsider.get(f"/api/v1/matches/{room['match_id']}").status_code == 403
     assert outsider.get(f"/api/v1/matches/{room['match_id']}/participants").status_code == 403
     for path in ['/tasks', '/task-packages', f'/battles/{battle}/tasks']:

@@ -10,12 +10,15 @@ from ..models import (Battle, BattleMember, BattleTask, Task, Match, MatchPartic
 from ..api.serializers import battle_out
 from .test_visibility import task_tests, is_hidden, public_test, public_snapshot, has_hidden_tests, hidden_test_feedback
 from .checker_feedback import submission_test_counts, submission_verdict, feedback_payload, diagnostic_text
+from .rooms_service import get_task_for_match
 
 
 def public_task(task):
+    from .task_languages import for_task
     tests = task_tests(task)
     return {'id': str(task.id), 'title': task.title, 'difficulty': task.difficulty,
             'statement_md': task.statement_md,
+            'languages': for_task(task),
             'public_tests': [public_test(t) for t in tests if isinstance(t, dict) and not is_hidden(t)]}
 
 
@@ -23,7 +26,8 @@ def _iso(value):
     return value.isoformat() if value else None
 
 
-def submission_out(sub, match, task=None):
+def submission_out(sub, match, task=None, *, include_source=True):
+    from .submission_report import test_report, progress_for
     # Comments are shown as text. Structured checker test details can contain hidden tests.
     comment = sub.checker_comment_raw
     if comment:
@@ -38,13 +42,23 @@ def submission_out(sub, match, task=None):
         comment = hidden_test_feedback(sub)
     else:
         comment = diagnostic_text(feedback_payload(sub.checker_comment_raw)) or comment
-    return {'id': str(sub.id), 'match_id': str(sub.match_id), 'created_at': _iso(sub.created_at),
-            'language': sub.language, 'source_code': sub.source_code, 'verdict': submission_verdict(sub),
+    result = {'id': str(sub.id), 'match_id': str(sub.match_id), 'created_at': _iso(sub.created_at),
+            'language': sub.language, 'verdict': submission_verdict(sub),
             'progress': float(sub.progress_value or 0), 'comment': (comment or '')[:4000],
             'visible_tests_passed': sub.visible_tests_passed, 'visible_tests_total': sub.visible_tests_total,
             **submission_test_counts(sub),
+            'tests': test_report(sub, match, task), 'execution_progress': progress_for(sub),
             'round_finished_at': _iso(match.finished_at),
             'after_round': bool(match.finished_at and sub.created_at > match.finished_at)}
+    room = db.session.get(Room, match.room_id)
+    battle = db.session.get(Battle, room.battle_id) if room else None
+    if battle and battle.mode == 'cooperative':
+        from ..models import CooperativeReward
+        rewarded = CooperativeReward.query.filter_by(battle_id=battle.id, student_id=sub.student_id, task_id=match.task_id).first()
+        result['accepted_after_cooperative_finish'] = bool(sub.verdict == 'accepted' and match.finished_at and not rewarded)
+    if include_source:
+        result['source_code'] = sub.source_code
+    return result
 
 
 def battle_report(battle, *, user_id=None, detail=False, hide_preparing=False):
@@ -102,11 +116,20 @@ def battle_report(battle, *, user_id=None, detail=False, hide_preparing=False):
         ratings[h.user_id] += h.new_rating - h.old_rating
         rating_changes[(h.user_id, h.match_id)] = {'before': h.old_rating, 'after': h.new_rating}
     rows = []
+    coop_board = {}
+    coop_rewards = set()
+    if battle.mode == 'cooperative':
+        from ..models import CooperativeReward
+        coop_rewards = {(r.student_id, r.task_id) for r in CooperativeReward.query.filter_by(battle_id=battle.id).all()}
+        from .cooperative_service import leaderboard
+        coop_board = {row['user_id']: row for row in leaderboard(battle.id)}
     for member, user in members:
         tasks = []
         for tid, task in all_tasks.items():
             ps, ss = parts[(user.id, tid)], subs[(user.id, tid)]
             solved = any(p.accepted_at for p in ps) or any(s.verdict == 'accepted' for s in ss)
+            if battle.mode == 'cooperative':
+                solved = (user.id, tid) in coop_rewards
             state = 'solved' if solved else 'attempted' if ss else 'unattempted' if ps else 'not_assigned'
             row = {'task_id': str(tid), 'title': task['title'], 'state': state, 'assigned': bool(ps),
                    'attempts': len(ss), 'accepted': sum(s.verdict == 'accepted' for s in ss),
@@ -121,16 +144,18 @@ def battle_report(battle, *, user_id=None, detail=False, hide_preparing=False):
                                 'accepted_at': _iso(p.accepted_at), 'progress': float(p.progress or 0),
                                 'entries': ledger[(user.id, p.match_id)],
                                 'rating': rating_changes.get((user.id, p.match_id))} for p in sorted(ps, key=lambda p: round_numbers[(user.id, p.match_id)])],
-                            'submissions': [submission_out(s, matches[s.match_id], current_tasks.get(tid)) for s in ss]})
+                            'submissions': [submission_out(s, matches[s.match_id],
+                                get_task_for_match(matches[s.match_id])
+                                if battle.mode == 'cooperative' else current_tasks.get(tid)) for s in ss]})
             tasks.append(row)
         assigned = sum(t['assigned'] for t in tasks)
         solved = sum(t['state'] == 'solved' for t in tasks)
         rows.append({'user_id': str(user.id), 'name': user.name, 'joined_at': _iso(member.joined_at),
-                     'points': points[user.id], 'rating_delta': ratings[user.id], 'rating': user.rating,
+                     'points': coop_board.get(str(user.id), {}).get('damage', points[user.id]), 'rating_delta': ratings[user.id], 'rating': user.rating,
                      'solved': solved, 'assigned': assigned, 'unsolved': assigned - solved,
                      'not_assigned': len(tasks) - assigned, 'attempts': sum(t['attempts'] for t in tasks),
                      'pending': sum(t['pending'] for t in tasks), 'tasks': tasks})
-    rows.sort(key=lambda r: (-r['points'], -r['rating'], r['name'], r['user_id']))
+    rows.sort(key=lambda r: (-r['points'], -r['solved'] if battle.mode == 'cooperative' else -r['rating'], r['name'], r['user_id']))
     for index, row in enumerate(rows, 1):
         row['place'] = index
     return {'battle': battle_out(battle),
@@ -158,6 +183,13 @@ def my_results(user):
         points[bid] = int(total or 0)
     for bid, total in db.session.query(Room.battle_id, db.func.sum(RatingHistory.new_rating - RatingHistory.old_rating)).select_from(RatingHistory).join(Match).join(Room).filter(RatingHistory.user_id == user.id).group_by(Room.battle_id).all():
         ratings[bid] = int(total or 0)
+    from ..models import CooperativeGame
+    coop_ids = [b.id for _, b in admissions if b.mode == 'cooperative']
+    for game in CooperativeGame.query.filter(CooperativeGame.battle_id.in_(coop_ids)).all():
+        points[game.battle_id] = round(sum(t.get('damage', 0) for t in game.world.get('towers', []) if t['owner_id'] == str(user.id)))
+    from ..models import CooperativeReward
+    for bid in coop_ids:
+        solved[bid] = {r.task_id for r in CooperativeReward.query.filter_by(battle_id=bid, student_id=user.id).all()}
     return [{'battle': battle_out(b), 'joined_at': _iso(m.joined_at),
              'assigned': len(assigned[b.id]), 'solved': len(solved[b.id]),
              'unsolved': len(assigned[b.id] - solved[b.id]), 'attempts': attempts[b.id],

@@ -64,8 +64,8 @@
           <span>Отправлено посылок</span><strong>{{ student.attempts }}</strong>
         </article>
         <article>
-          <span>Очки за батл</span><strong>{{ student.points }}</strong
-          ><small
+          <span>{{ data.battle.mode==='cooperative'?'Урон башен':'Очки за батл' }}</span><strong>{{ student.points }}</strong
+          ><small v-if="data.battle.mode!=='cooperative'"
             >Рейтинг {{ student.rating_delta >= 0 ? '+' : ''
             }}{{ student.rating_delta }}</small
           >
@@ -133,7 +133,7 @@
             {{ teacher ? 'Посылки ученика' : 'Мои посылки' }}
           </h3>
           <details
-            v-if="task.score_rounds?.length"
+            v-if="data.battle.mode!=='cooperative' && task.score_rounds?.length"
             class="score-explanation mb-4"
           >
             <summary>Как начислены очки и рейтинг</summary>

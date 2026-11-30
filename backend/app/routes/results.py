@@ -26,7 +26,7 @@ def my_result(battle_id):
     if not is_battle_member(user, battle):
         return fail('Результат недоступен.', 403)
     report = battle_report(battle, user_id=user.id, detail=True, hide_preparing=True)
-    report['standing'] = battle_standing_context(battle.id, user.id)
+    report['standing'] = battle_standing_context(battle.id, user.id) if battle.mode != 'cooperative' else None
     report['students'][0].pop('place', None)
     return ok(report)
 
@@ -51,6 +51,6 @@ def student_result(battle_id, student_id):
     if not battle or not db.session.get(BattleMember, (battle.id, uid)):
         return fail('Участник не найден.', 404)
     report = battle_report(battle, user_id=uid, detail=True)
-    report['standing'] = battle_standing_context(battle.id, uid)
+    report['standing'] = battle_standing_context(battle.id, uid) if battle.mode != 'cooperative' else None
     report['students'][0].pop('place', None)
     return ok(report)

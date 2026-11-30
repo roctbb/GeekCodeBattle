@@ -11,6 +11,8 @@ x-app-env: &app-env
   FRONTEND_URL: ${FRONTEND_URL:-https://battle.geekclass.ru}
   BACKEND_URL: ${BACKEND_URL:-https://battle.geekclass.ru}
   GEEKCLASS_HOST: ${GEEKCLASS_HOST:-https://codingprojects.ru}
+  GUARD_URL: ${GUARD_URL:-}
+  GUARD_SERVICE_SECRET: ${GUARD_SERVICE_SECRET:-}
   GEEKEXECUTOR_URL: ${GEEKEXECUTOR_URL:-}
   GEEKEXECUTOR_SECRET: ${GEEKEXECUTOR_SECRET:-}
   GEEKEXECUTOR_CALLBACK_BASE_URL: ${GEEKEXECUTOR_CALLBACK_BASE_URL:-}
@@ -94,6 +96,8 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
   frontend:
+    environment:
+      GUARD_CONNECT_ORIGINS: ${GUARD_CONNECT_ORIGINS:-}
     build: ./frontend
     restart: unless-stopped
     depends_on:

@@ -115,7 +115,6 @@
       :class="{ 'is-split': split && !fullscreen, 'show-task': tab === 'task' }"
       :style="{
         '--task-width': settings.taskWidth + '%',
-        '--console-height': settings.consoleHeight + 'px',
         '--workspace-height': workspaceHeight == null ? undefined : workspaceHeight + 'px',
       }"
     >
@@ -131,13 +130,7 @@
           <div>
             <span>Ввод {{ index + 1 }}</span>
             <pre>{{ test.input || '(пусто)' }}</pre>
-            <button
-              type="button"
-              class="btn btn-sm btn-link"
-              @click="useExample(test.input)"
-            >
-              В свой ввод
-            </button>
+
           </div>
           <div>
             <span>Вывод</span>
@@ -157,7 +150,7 @@
         aria-valuemin="22"
         aria-valuemax="55"
         tabindex="0"
-        @pointerdown="startResize($event, 'task')"
+        @pointerdown="startResize($event)"
         @keydown.left.prevent="
           settings.taskWidth = Math.max(22, settings.taskWidth - 2)
         "
@@ -167,17 +160,7 @@
       ></div>
       <section class="arena-solution" aria-label="Редактор решения">
         <div class="editor-toolbar">
-          <label for="solution-language"
-            >Язык<select
-              id="solution-language"
-              class="form-select form-select-sm"
-              :value="submitLanguage"
-              @change="$emit('update:submit-language', $event.target.value)"
-            >
-              <option value="python">Python</option>
-              <option value="cpp">C++</option>
-            </select></label
-          >
+          <div class="editor-language"><span>Язык</span><TaskLanguageSelect id="solution-language" :model-value="submitLanguage" :languages="task?.languages" @update:model-value="$emit('update:submit-language',$event)" /></div>
           <div class="editor-actions">
             <button
               type="button"
@@ -235,7 +218,7 @@
                   длинных строк</label
                 >
                 <p class="small text-muted mb-0">
-                  Ctrl/Cmd+Enter — запуск<br />Ctrl/Cmd+Shift+Enter — отправка
+                  Ctrl/Cmd+Enter — отправить на все тесты
                 </p>
               </div>
             </details>
@@ -263,155 +246,12 @@
             {{ settings.tabSize }}</span
           >
         </div>
-        <div
-          class="console-divider"
-          role="separator"
-          aria-label="Высота панели проверки"
-          aria-orientation="horizontal"
-          :aria-valuenow="settings.consoleHeight"
-          aria-valuemin="130"
-          aria-valuemax="460"
-          tabindex="0"
-          @pointerdown="startResize($event, 'console')"
-          @keydown.up.prevent="
-            settings.consoleHeight = Math.min(460, settings.consoleHeight + 20)
-          "
-          @keydown.down.prevent="
-            settings.consoleHeight = Math.max(130, settings.consoleHeight - 20)
-          "
-        ></div>
-        <section class="arena-console">
-          <div class="console-tabs" role="group" aria-label="Панель запуска">
-            <button
-              :aria-pressed="consoleTab === 'examples'"
-              @click="consoleTab = 'examples'"
-            >
-              Примеры</button
-            ><button
-              :aria-pressed="consoleTab === 'custom'"
-              @click="consoleTab = 'custom'"
-            >
-              Свой ввод</button
-            ><button
-              :aria-pressed="consoleTab === 'verdict'"
-              @click="consoleTab = 'verdict'"
-            >
-              Результат посылки</button
-            ><RouterLink
-              v-if="battleId"
-              :to="`/results/${battleId}?task=${task?.id || ''}`"
-              >Мои посылки</RouterLink
-            >
-          </div>
-          <div class="console-body" aria-live="polite">
-            <template v-if="consoleTab === 'custom'"
-              ><label class="small" for="custom-input">Входные данные</label
-              ><textarea
-                id="custom-input"
-                v-model="customInput"
-                class="form-control custom-input"
-                rows="3"
-                spellcheck="false"
-                maxlength="65536"
-                placeholder="Введите данные для stdin"
-              ></textarea>
-            </template>
-            <p v-if="runError" class="text-danger small" role="alert">
-              {{ runError }}
-            </p>
-            <p v-if="running" class="text-muted small">
-              Код выполняется. Можно продолжать редактирование.
-            </p>
-            <template v-if="consoleTab === 'verdict'"
-              ><p v-if="staleSubmission" class="notice notice-warning small">Посылка относится к предыдущей версии кода.</p>
-              <p
-                :class="
-                  mySubmission?.verdict === 'accepted'
-                    ? 'text-success'
-                    : 'text-muted'
-                "
-              >
-                {{
-                  mySubmission
-                    ? verdictLabel(mySubmission.verdict)
-                    : 'Решение ещё не отправлено'
-                }}
-              </p>
-              <p v-if="mySubmission?.tests_total != null && mySubmission?.tests_passed != null"
-                class="submission-test-count">
-                Пройдено тестов: {{ mySubmission.tests_passed }} из {{ mySubmission.tests_total }} (включая скрытые)
-              </p>
-              <pre
-                v-if="mySubmission?.checker_message"
-                class="checker-feedback"
-                >{{ mySubmission.checker_message }}</pre>
-              <button
-                v-if="errorLine && !staleSubmission"
-                type="button"
-                class="btn btn-sm btn-outline-secondary mb-2"
-                @click="editor?.focusLine(errorLine)"
-              >
-                К строке {{ errorLine }}
-              </button>
-              <TestResult v-for="(test, i) in publicTests" :key="`${mySubmission?.id}:${i}`"
-                :test="test" :index="i" :pending="mySubmission?.verdict === 'queued'" />
-            </template>
-            <template
-              v-else-if="
-                runResult &&
-                runResult.kind ===
-                  (consoleTab === 'custom' ? 'custom' : 'examples')
-              "
-              ><p v-if="staleRun" class="notice notice-warning small">
-                Результат относится к предыдущей версии кода или входных данных.
-              </p>
-              <p v-if="runResult.error_type" class="text-danger">{{ verdictLabel(runResult.error_type) }}</p>
-              <p v-if="runResult.kind === 'examples' && runResult.tests_total != null && runResult.tests_passed != null"
-                class="practice-test-count">Пройдено примеров: {{ runResult.tests_passed }} из {{ runResult.tests_total }}</p>
-              <pre v-if="runResult.message" class="checker-feedback">{{
-                runResult.message
-              }}</pre>
-              <button
-                v-if="practiceErrorLine && !staleRun"
-                type="button"
-                class="btn btn-sm btn-outline-secondary mb-2"
-                @click="editor?.focusLine(practiceErrorLine)"
-              >К строке {{ practiceErrorLine }}</button>
-              <TestResult v-for="(test, i) in runResult.tests" :key="`${runResult.id}:${i}`"
-                :test="test" :index="i" :pending="running" :custom="runResult.kind === 'custom'" />
-            </template>
-            <p
-              v-else-if="!running && consoleTab === 'examples'"
-              class="text-muted small"
-            >
-              {{
-                publicTests.length
-                  ? `Публичных примеров: ${publicTests.length}. Запуск не влияет на очки.`
-                  : 'Публичных примеров нет. Используйте свой ввод.'
-              }}
-            </p>
-          </div>
-        </section>
+        <SubmissionControls ref="controls" :room-id="roomId" :task-id="task?.id" :code="submitCode" :language="submitLanguage" :submission="mySubmission" :is-checking="isChecking" :can-submit="canSubmit" :history-url="roomId ? `/rooms/${roomId}/submissions` : undefined" @submit="$emit('submit')" @restore="restoreAttempt" />
       </section>
     </div>
     <div class="submit-toolbar">
       <div class="workspace-actions">
         <button
-          type="button"
-          class="btn btn-outline-secondary run-button"
-          :aria-label="runLabel"
-          :aria-keyshortcuts="`${shortcutKey}+Enter`"
-          :title="`${runLabel} · ${shortcutModifier}+Enter`"
-          :disabled="
-            running ||
-            !canSubmit ||
-            !submitCode.trim() ||
-            (consoleTab !== 'custom' && !publicTests.length)
-          "
-          @click="runCode"
-        >
-          <AppIcon name="play" />{{ runLabel }}<kbd class="shortcut-hint" aria-hidden="true">{{ shortcutModifier }} ↵</kbd></button
-        ><button
           v-if="canRestoreDraft"
           type="button"
           class="btn btn-sm btn-link"
@@ -429,19 +269,7 @@
           :title="surrenderUnlocked ? 'Завершить своё участие в раунде и вернуться в лобби' : 'Сдаться можно через 10 минут или сразу после решения соперника'"
           @click="$emit('surrender')"
         >
-          {{ surrenderUnlocked ? 'Сдаться' : `Сдаться через ${formatTime(surrenderRemaining)}` }}</button
-        ><button
-          class="btn btn-primary send-button"
-          :aria-label="isChecking ? 'Проверяется…' : 'Отправить решение'"
-          :aria-keyshortcuts="`${shortcutKey}+Shift+Enter`"
-          :title="`Отправить решение · ${shortcutModifier}+Shift+Enter`"
-          :disabled="isChecking || !canSubmit || !submitCode.trim()"
-          @click="send"
-        >
-          <AppIcon name="send" />{{
-            isChecking ? 'Проверяется…' : 'Отправить решение'
-          }}<kbd class="shortcut-hint" aria-hidden="true">{{ shortcutModifier }} ⇧ ↵</kbd>
-        </button>
+          {{ surrenderUnlocked ? 'Сдаться' : `Сдаться через ${formatTime(surrenderRemaining)}` }}</button>
       </div>
     </div>
   </section>
@@ -453,10 +281,10 @@ import { THEME_CONTEXT } from '../../composables/useTheme'
 const appTheme = inject(THEME_CONTEXT, ref('dark'))
 import SolutionEditor from '../SolutionEditor.vue'
 import MarkdownText from '../MarkdownText.vue'
-import TestResult from '../TestResult.vue'
+import SubmissionControls from '../SubmissionControls.vue'
+import TaskLanguageSelect from '../TaskLanguageSelect.vue'
 import { checkerDiagnostics } from '../../editorDiagnostics'
-import { usePracticeRun } from '../../composables/usePracticeRun'
-import { difficultyLabel, verdictLabel } from '../../labels'
+import { difficultyLabel } from '../../labels'
 const props = defineProps({
   roomStatus: String,
   activeBattleTitle: String,
@@ -484,6 +312,7 @@ const emit = defineEmits([
   'surrender',
   'round-start',
   'restore-draft',
+  'restore-attempt',
   'countdown',
 ])
 const editor = ref(),
@@ -492,8 +321,7 @@ const editor = ref(),
   tab = ref('code'),
   split = ref(true),
   fullscreen = ref(false),
-  consoleTab = ref('examples'),
-  customInput = ref(''),
+  controls = ref(),
   cursor = ref({ line: 1, column: 1 })
 const settings = reactive({
   fontSize: 15,
@@ -501,7 +329,6 @@ const settings = reactive({
   tabSize: 4,
   wrap: false,
   taskWidth: 34,
-  consoleHeight: 190,
 })
 try {
   split.value = localStorage.getItem('gcb:layout') !== 'focus'
@@ -514,10 +341,6 @@ settings.fontSize = Math.max(12, Math.min(24, Number(settings.fontSize) || 15))
 settings.taskWidth = Math.max(
   22,
   Math.min(55, Number(settings.taskWidth) || 34),
-)
-settings.consoleHeight = Math.max(
-  130,
-  Math.min(460, Number(settings.consoleHeight) || 190),
 )
 if (![2, 4, 8].includes(settings.tabSize)) settings.tabSize = 4
 if (!['light', 'dark', 'system'].includes(settings.theme)) settings.theme = 'system'
@@ -533,66 +356,18 @@ function toggleLayout() {
     localStorage.setItem('gcb:layout', split.value ? 'split' : 'focus')
   } catch {}
 }
-const {
-  result: runResult,
-  running,
-  error: runError,
-  run,
-} = usePracticeRun(() => props.roomId)
-const staleRun = computed(
-  () =>
-    runResult.value &&
-    (runResult.value.source_code !== props.submitCode ||
-      runResult.value.language !== props.submitLanguage ||
-      (runResult.value.kind === 'custom' && runResult.value.tests?.[0]?.input !== customInput.value)),
-)
-const staleSubmission = computed(() => Boolean(props.mySubmission &&
-  (props.mySubmission.source_code !== props.submitCode || props.mySubmission.language !== props.submitLanguage)))
 const editorDiagnostics = computed(() => {
-  const candidates = [runResult.value, props.mySubmission].filter(item => item &&
+  const candidates = [props.mySubmission].filter(item => item &&
     item.source_code === props.submitCode && item.language === props.submitLanguage)
     .sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0))
   const snapshot = candidates[0]
   return snapshot ? { source_code: snapshot.source_code, language: snapshot.language,
     items: snapshot.verdict === 'queued' ? [] : checkerDiagnostics(snapshot.message || snapshot.checker_message, snapshot.source_code, snapshot.language) } : null
 })
-const isMac = /Mac|iPhone|iPad/.test(navigator.platform || '')
-const shortcutModifier = isMac ? '⌘' : 'Ctrl'
-const shortcutKey = isMac ? 'Meta' : 'Control'
-const runLabel = computed(() => running.value ? 'Выполняется…' : consoleTab.value === 'custom' ? 'Запустить свой ввод' : 'Проверить примеры')
-function runCode() {
-  if (!props.canSubmit || !props.submitCode.trim() || running.value) return
-  const kind = consoleTab.value === 'custom' ? 'custom' : 'examples'
-  consoleTab.value = kind === 'custom' ? 'custom' : 'examples'
-  if (kind === 'examples' && !publicTests.value.length) return
-  run({
-    kind,
-    language: props.submitLanguage,
-    source_code: props.submitCode,
-    input: customInput.value,
-  })
-}
-function send() {
-  if (props.canSubmit && !props.isChecking && props.submitCode.trim()) {
-    consoleTab.value = 'verdict'
-    emit('submit')
-  }
-}
-function useExample(input) {
-  customInput.value = input || ''
-  consoleTab.value = 'custom'
-  tab.value = 'code'
-}
+function send() { controls.value?.send() }
+function runCode() { send() }
+function restoreAttempt(attempt) { emit('restore-attempt',{...attempt,taskId:props.task?.id}) }
 const publicTests = computed(() => props.task?.public_tests || [])
-const errorLine = computed(() => {
-  const text = props.mySubmission?.checker_message || ''
-  const match = text.match(/line\s+(\d+)|:(\d+):/i)
-  return match ? Number(match[1] || match[2]) : null
-})
-const practiceErrorLine = computed(() => {
-  const match = runResult.value?.message?.match(/line\s+(\d+)|:(\d+):/i)
-  return match ? Number(match[1] || match[2]) : null
-})
 const now = ref(Date.now()),
   offset = ref(0)
 watch(
@@ -629,8 +404,6 @@ watch(
   () => props.roomId,
   () => {
     tab.value = 'code'
-    consoleTab.value = 'examples'
-    customInput.value = ''
   },
 )
 watch(startsIn, (value, old) => {
@@ -662,28 +435,12 @@ function formatTime(seconds) {
     : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${String(rest).padStart(2, '0')}`
 }
 const timerText = computed(() => formatTime(elapsed.value))
-function startResize(event, kind) {
+function startResize(event) {
   if (event.button !== 0) return
   event.preventDefault()
   cleanupDrag()
-  const bounds = workspace.value.getBoundingClientRect(),
-    start = event.clientY,
-    height = settings.consoleHeight
-  const move = (e) => {
-    if (kind === 'task')
-      settings.taskWidth = Math.max(
-        22,
-        Math.min(
-          55,
-          Math.round(((e.clientX - bounds.left) / bounds.width) * 100),
-        ),
-      )
-    else
-      settings.consoleHeight = Math.max(
-        130,
-        Math.min(460, height + start - e.clientY),
-      )
-  }
+  const bounds = workspace.value.getBoundingClientRect()
+  const move = e => { settings.taskWidth = Math.max(22,Math.min(55,Math.round(((e.clientX-bounds.left)/bounds.width)*100))) }
   const end = () => cleanupDrag()
   cleanupDrag = () => {
     window.removeEventListener('pointermove', move)
@@ -808,8 +565,7 @@ onUnmounted(() => {
   display: flex;
   gap: 20px;
 }
-.workspace-tabs button,
-.console-tabs button {
+.workspace-tabs button {
   background: none;
   border: 0;
   border-bottom: 2px solid transparent;
@@ -817,8 +573,7 @@ onUnmounted(() => {
   color: var(--app-muted);
   font-size: 13px;
 }
-.workspace-tabs button[aria-pressed='true'],
-.console-tabs button[aria-pressed='true'] {
+.workspace-tabs button[aria-pressed='true'] {
   color: var(--app-brand);
   border-color: var(--app-brand);
 }
@@ -862,8 +617,7 @@ onUnmounted(() => {
 .is-split .workspace-divider {
   display: block;
 }
-.workspace-divider:hover,
-.console-divider:hover {
+.workspace-divider:hover {
   background: var(--app-brand);
 }
 .arena-solution {
@@ -882,7 +636,7 @@ onUnmounted(() => {
   padding: 10px 14px;
   border-bottom: 1px solid var(--app-border);
 }
-.editor-toolbar > label {
+.editor-language {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -942,57 +696,6 @@ onUnmounted(() => {
   font-size: 12px;
   color: var(--app-muted);
   background: var(--app-bg);
-}
-.console-divider {
-  height: 7px;
-  flex: none;
-  background: var(--app-bg);
-  cursor: row-resize;
-  touch-action: none;
-  border-block: 1px solid var(--app-border);
-}
-.arena-console {
-  height: var(--console-height);
-  max-height: 45%;
-  min-height: 130px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-}
-.console-tabs {
-  display: flex;
-  gap: 18px;
-  flex-wrap: wrap;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--app-border);
-}
-.console-tabs button,
-.console-tabs a {
-  font-size: 12px;
-}
-.console-tabs a {
-  align-self: center;
-  color: var(--app-brand);
-}
-.console-body {
-  overflow: auto;
-  padding: 12px 14px;
-  min-height: 0;
-}
-.custom-input {
-  font:
-    13px/1.6 ui-monospace,
-    Consolas,
-    monospace;
-  min-height: 72px;
-}
-.run-output,
-.checker-feedback {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  padding: 12px;
-  background: var(--app-bg);
-  font-size: 12px;
 }
 .submit-toolbar {
   display: flex;
@@ -1146,9 +849,6 @@ onUnmounted(() => {
   }
   .editor-settings-panel {
     width: 230px;
-  }
-  .console-tabs {
-    gap: 12px;
   }
   .match-contenders {
     margin-top: 50px;

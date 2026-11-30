@@ -18,7 +18,7 @@ from ..services.test_visibility import task_tests, is_hidden, has_hidden_tests, 
 from ..services.checker_feedback import (submission_test_counts, submission_verdict, feedback_payload,
                                          diagnostic_text, checker_error_type)
 from ..extensions import db
-from ..models import CodeRun, Match
+from ..models import CodeRun, Match, QueueEntry
 from ..services.rooms_service import _as_utc
 
 
@@ -218,11 +218,16 @@ def _extract_checker_feedback_text(latest_submission):
 @rooms_bp.get("/rooms/<room_id>")
 @login_required
 def get_room(room_id):
+    from ..services.submission_report import test_report, progress_for
+    from ..services.task_languages import for_match
     room = rooms_service.get_room_or_none(room_id)
     if not room:
         return fail("Not found", 404)
     if not can_read_room(current_user(), room):
         return fail("Forbidden", 403)
+    from ..models import Battle
+    if db.session.get(Battle, room.battle_id).mode == 'cooperative':
+        return fail('Откройте кооперативное поле этого батла.', 409)
 
     match = rooms_service.get_last_match(room.id)
     if match and match.finished_at is None:
@@ -304,6 +309,7 @@ def get_room(room_id):
                 "statement_md": task.statement_md,
                 "check_type": task.check_type,
                 "difficulty": task.difficulty,
+                "languages": for_match(match),
                 "public_tests": public_tests,
             }
             if task and not preparing
@@ -325,6 +331,8 @@ def get_room(room_id):
                 "checker_status": latest_submission.checker_status_raw,
                 "checker_message": checker_feedback_text,
                 **submission_test_counts(latest_submission),
+                'tests': test_report(latest_submission, match, task),
+                'execution_progress': progress_for(latest_submission),
                 "source_code": latest_submission.source_code,
                 "language": latest_submission.language,
             }
@@ -332,6 +340,24 @@ def get_room(room_id):
             else None,
         }
     )
+
+
+@rooms_bp.get('/rooms/<room_id>/submissions')
+@login_required
+def own_submissions(room_id):
+    from ..models import Submission
+    from ..services.reports_service import submission_out
+    room = rooms_service.get_room_or_none(room_id)
+    if not room:
+        return fail('Not found', 404)
+    if not can_read_room(current_user(), room):
+        return fail('Forbidden', 403)
+    match = rooms_service.get_last_match(room.id)
+    if not match or (room.started_at and _as_utc(room.started_at) > datetime.now(timezone.utc)):
+        return ok([])
+    task = rooms_service.get_task_for_match(match)
+    rows = Submission.query.filter_by(match_id=match.id, student_id=current_user().id).order_by(Submission.created_at.desc(), Submission.id.desc()).limit(30).all()
+    return ok([submission_out(row, match, task) for row in rows])
 
 
 @rooms_bp.get("/battles/<battle_id>/my-room")
@@ -355,6 +381,9 @@ def submit(room_id):
     room = rooms_service.get_room_or_none(room_id)
     if not room:
         return fail("Not found", 404)
+    from ..models import Battle
+    if db.session.get(Battle, room.battle_id).mode == 'cooperative':
+        return fail('Отправьте решение из каталога кооперативного матча.', 409)
 
     data = request.get_json() or {}
     language = data.get("language")
@@ -378,6 +407,9 @@ def submit(room_id):
         return fail("Not a participant of this match", 403)
     if room.started_at and _as_utc(room.started_at) > datetime.now(timezone.utc):
         return fail("Round has not started yet", 409)
+    from ..services.task_languages import for_match
+    if language not in for_match(match):
+        return fail('Этот язык не разрешён для задачи.', 400)
     if participant and (participant.accepted_at is not None or participant.result_type == "loss"):
         return fail("Round is already finished for you", 409)
     latest_submission = rooms_service.get_latest_submission(match.id, session["user_id"])
@@ -450,6 +482,7 @@ def _practice_message(raw, depth=0):
 
 
 def _run_out(run):
+    from ..services.submission_report import progress_for
     from types import SimpleNamespace
     feedback = SimpleNamespace(checker_comment_raw=run.checker_comment_raw,
                                visible_tests_total=None, visible_tests_passed=None)
@@ -463,6 +496,7 @@ def _run_out(run):
             "language": run.language, "source_code": run.source_code,
             "message": message,
             "error_type": error_type,
+            "execution_progress": progress_for(run),
             **(submission_test_counts(run) if run.kind == 'examples' else {}),
             "tests": [{"input": t["input"], "expected": t.get("expected") if run.kind == "examples" else None,
                        "actual": results[i].get("actual") if i < len(results) else None,
@@ -479,7 +513,21 @@ def create_run(room_id):
         return fail("Not found", 404)
     if not room:
         return fail("Not found", 404)
-    match = rooms_service.get_last_match(room.id)
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return fail('Run must be an object', 400)
+    from ..models import Battle
+    battle = db.session.get(Battle, room.battle_id)
+    if battle.mode == 'cooperative':
+        from ..utils import as_uuid
+        if battle.status != 'running' or not QueueEntry.query.filter_by(battle_id=battle.id, user_id=current_user().id).first():
+            return fail('Матч сейчас недоступен.', 409)
+        try:
+            match = Match.query.filter_by(room_id=room.id, task_id=as_uuid(data.get('task_id'))).first()
+        except (ValueError, TypeError, AttributeError):
+            match = None
+    else:
+        match = rooms_service.get_last_match(room.id)
     participant = rooms_service.get_match_participant(match.id, session["user_id"]) if match else None
     if not match or not participant:
         return fail("Forbidden", 403)
@@ -501,6 +549,9 @@ def create_run(room_id):
     if len(code.encode("utf-8")) > 256 * 1024:
         return fail("source_code is too large", 413)
     task = rooms_service.get_task_for_match(match)
+    from ..services.task_languages import for_match
+    if language not in for_match(match):
+        return fail('Этот язык не разрешён для задачи.', 400)
     if kind == "custom":
         stdin = data.get("input", "")
         if not isinstance(stdin, str) or len(stdin.encode("utf-8")) > 64 * 1024:
@@ -569,6 +620,9 @@ def surrender(room_id):
     room = rooms_service.get_room_or_none(room_id)
     if not room:
         return fail("Not found", 404)
+    from ..models import Battle
+    if db.session.get(Battle, room.battle_id).mode == 'cooperative':
+        return fail('В кооперативе можно выйти из лобби, не убирая башни.', 409)
 
     match = rooms_service.get_last_match(room.id)
     if not match or match.finished_at is not None:

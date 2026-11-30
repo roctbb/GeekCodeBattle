@@ -124,8 +124,9 @@ def get_battle_for_transition(battle_id):
     return battle
 
 
-def create_battle(*, title: str, created_by, room_size: int = 2, package_ids=None):
-    battle = Battle(title=title, room_size=int(room_size), created_by=as_uuid(created_by), status="draft")
+def create_battle(*, title: str, created_by, room_size: int = 2, package_ids=None, mode='duel', duration_seconds=1800):
+    battle = Battle(title=title, room_size=6 if mode == 'cooperative' else int(room_size),
+                    mode=mode, duration_seconds=duration_seconds, created_by=as_uuid(created_by), status="draft")
     db.session.add(battle)
     db.session.commit()
 
@@ -149,6 +150,10 @@ def open_lobby(battle):
 
 
 def start_battle(battle):
+    if battle.mode == 'cooperative':
+        from .cooperative_service import start
+        start(battle)
+        return battle
     battle.status = "running"
     if battle.started_at is None:
         battle.started_at = datetime.now(timezone.utc)
@@ -158,10 +163,17 @@ def start_battle(battle):
 
 
 def stop_battle(battle, *, commit=True):
+    if battle.mode == 'cooperative':
+        from .cooperative_service import pause
+        pause(battle)
+        return battle
     from .scoring_service import lock_scoring
     lock_scoring()
     battle.status = "stopped"
     battle.stopped_at = datetime.now(timezone.utc)
+    from . import guard_service
+    guard_service.mark_released(battle.id)
+    battle.guard_version += 1
     QueueEntry.query.filter_by(battle_id=battle.id).update({"is_ready": False})
     active_rooms = Room.query.filter_by(battle_id=battle.id, status="active").all()
     for room in active_rooms:
@@ -172,22 +184,34 @@ def stop_battle(battle, *, commit=True):
             room.status = "finished"
             room.finished_at = datetime.now(timezone.utc)
     db.session.commit() if commit else db.session.flush()
+    if commit:
+        guard_service.flush_releases()
     return battle
 
 
 def finish_battle(battle):
     if battle.status == "finished":
         return battle
+    if battle.mode == 'cooperative':
+        from .cooperative_service import pause
+        pause(battle, finish=True)
+        return battle
     stop_battle(battle, commit=False)
     battle.status = "finished"
     battle.finished_at = datetime.now(timezone.utc)
     db.session.commit()
+    from .guard_service import flush_releases
+    flush_releases()
     return battle
 
 
 def delete_finished_battle(battle):
     if battle.status != "finished":
         return False, "battle_not_finished"
+
+    from ..models import BattleGuardBinding
+    if BattleGuardBinding.query.filter_by(battle_id=battle.id).first():
+        return False, 'guard_release_pending'
 
     room_ids = (
         db.session.query(Room.id)
@@ -208,8 +232,22 @@ def delete_finished_battle(battle):
     if match_ids and ScoreEvent.query.filter(ScoreEvent.match_id.in_(match_ids)).first():
         return False, "scoring_history_exists"
 
+    from ..models import (CooperativeGame, CooperativeReward, CooperativeStudyFocus,
+                          CooperativeTaskStudy, CooperativeSubmissionTiming)
+    CooperativeStudyFocus.query.filter_by(battle_id=battle.id).delete(synchronize_session=False)
+    if match_ids:
+        CooperativeTaskStudy.query.filter(CooperativeTaskStudy.match_id.in_(match_ids)).delete(synchronize_session=False)
+        submission_ids = db.session.query(Submission.id).filter(Submission.match_id.in_(match_ids))
+        CooperativeSubmissionTiming.query.filter(CooperativeSubmissionTiming.submission_id.in_(submission_ids)).delete(synchronize_session=False)
+    CooperativeReward.query.filter_by(battle_id=battle.id).delete(synchronize_session=False)
+    CooperativeGame.query.filter_by(battle_id=battle.id).delete(synchronize_session=False)
+
     if match_ids:
         from ..models import CodeRun
+        from .geekexecutor import purge_executions
+        execution_ids = [row[0] for row in db.session.query(Submission.id).filter(Submission.match_id.in_(match_ids)).all()]
+        execution_ids += [row[0] for row in db.session.query(CodeRun.id).filter(CodeRun.match_id.in_(match_ids)).all()]
+        purge_executions(execution_ids)
         db.session.query(CodeRun).filter(CodeRun.match_id.in_(match_ids)).delete(synchronize_session=False)
         db.session.query(Submission).filter(Submission.match_id.in_(match_ids)).delete(synchronize_session=False)
         db.session.query(MatchParticipant).filter(MatchParticipant.match_id.in_(match_ids)).delete(synchronize_session=False)
@@ -230,6 +268,8 @@ def delete_finished_battle(battle):
 
 
 def tick_timeouts(battle):
+    if battle.mode == 'cooperative':
+        return 0
     if battle.status != "running":
         return 0
     active_matches = (
@@ -552,6 +592,9 @@ def recheck_battle_submission(*, battle_id, submission_id, callback_url):
         return None, "submission_not_found"
 
     original_submission, match, room, task = row
+    battle = db.session.get(Battle, room.battle_id)
+    if battle.mode == 'cooperative':
+        task = rooms_service.get_task_for_match(match)
     cloned = rooms_service.create_submission(
         match_id=original_submission.match_id,
         student_id=original_submission.student_id,

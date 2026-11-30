@@ -19,8 +19,11 @@ def battle_out(battle, include_invite=False):
     data = {
         "id": str(battle.id),
         "title": battle.title,
+        "mode": battle.mode,
+        "duration_seconds": battle.duration_seconds,
         "status": battle.status,
         "room_size": battle.room_size,
+        "fair_mode": battle.fair_mode,
         "started_at": battle.started_at.isoformat() if battle.started_at else None,
         "finished_at": battle.finished_at.isoformat() if battle.finished_at else None,
         "stopped_at": battle.stopped_at.isoformat() if battle.stopped_at else None,
@@ -29,10 +32,12 @@ def battle_out(battle, include_invite=False):
 
     if include_invite:
         data["invite_code"] = battle.invite_code
+        data['guard_room_id'] = battle.guard_room_id
     return data
 
 
 def task_out(task):
+    from ..services.task_languages import for_task
     return {
         "id": str(task.id),
         "title": task.title,
@@ -40,6 +45,7 @@ def task_out(task):
         "difficulty": task.difficulty,
         "check_type": task.check_type,
         "config": task.config_json,
+        "languages": for_task(task),
         "is_active": task.is_active,
         "created_by": str(task.created_by),
     }

@@ -9,10 +9,56 @@ from ..access import can_read_battle
 from ..services import battles_service, matchmaker_service, realtime_service, presence_runtime
 from ..models import Battle, BattleMember
 from ..services.standings_service import battle_standings
+from ..services import guard_client, guard_service
 from ..extensions import db
 
 
 battles_bp = Blueprint("battles", __name__, url_prefix="/api/v1")
+
+
+@battles_bp.get('/guard/rooms')
+@role_required('teacher', 'admin')
+def guard_rooms():
+    try:
+        return ok(guard_client.call('rooms', guard_service.external_id(current_user())))
+    except guard_client.GuardUnavailable as error:
+        return guard_service.guard_error(error)
+
+
+@battles_bp.put('/battles/<battle_id>/fair-mode')
+@role_required('teacher', 'admin')
+def configure_fair_mode(battle_id):
+    battle = battles_service.get_battle_or_none(battle_id)
+    if not battle:
+        return fail('Not found', 404)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or type(data.get('fair_mode')) is not bool:
+        return fail('Укажите, включён ли честный режим.', 422)
+    if battle.status not in {'draft', 'stopped'}:
+        return fail('Менять честный режим можно до открытия лобби или после остановки батла.', 409)
+    enabled, room_id = data['fair_mode'], data.get('guard_room_id')
+    actor = guard_service.external_id(current_user()) if enabled else None
+    db.session.rollback()
+    if enabled:
+        if not isinstance(room_id, str) or not 1 <= len(room_id) <= 36:
+            return fail('Выберите кабинет Guard.', 422)
+        try:
+            rooms = guard_client.call('rooms', actor).get('items', [])
+        except guard_client.GuardUnavailable as error:
+            return guard_service.guard_error(error)
+        if not any(isinstance(room, dict) and room.get('id') == room_id for room in rooms):
+            return fail('Кабинет Guard недоступен.', 403)
+    battle = battles_service.get_battle_for_transition(battle_id)
+    if battle.status not in {'draft', 'stopped'}:
+        return fail('Состояние батла изменилось. Повторите действие.', 409)
+    guard_service.mark_released(battle.id)
+    battle.fair_mode = enabled
+    battle.guard_room_id = room_id if enabled else None
+    battle.guard_actor_id = actor
+    battle.guard_version += 1
+    db.session.commit()
+    guard_service.flush_releases()
+    return ok(battle_out(battle, include_invite=True))
 
 
 @battles_bp.get("/battles")
@@ -39,6 +85,12 @@ def create_battle():
         return fail("room_size must be integer", 400)
     if room_size < 2:
         return fail("room_size must be >= 2", 400)
+    mode = data.get('mode', 'duel')
+    duration = data.get('duration_seconds', 1800)
+    if not isinstance(mode, str) or mode not in {'duel', 'cooperative'}:
+        return fail('Неизвестный режим батла.', 400)
+    if type(duration) is not int or not 300 <= duration <= 10800:
+        return fail('Длительность: от 5 до 180 минут.', 400)
 
     package_ids = data.get("package_ids", [])
     if package_ids is None:
@@ -51,6 +103,7 @@ def create_battle():
         created_by=session["user_id"],
         room_size=room_size,
         package_ids=package_ids,
+        mode=mode, duration_seconds=duration,
     )
     return ok(battle_out(battle, include_invite=True), 201)
 
@@ -75,6 +128,16 @@ def update_battle(battle_id):
         return fail("Not found", 404)
 
     data = request.get_json() or {}
+    if not isinstance(data, dict):
+        return fail('Ожидаются настройки батла.', 400)
+    if 'duration_seconds' in data:
+        from ..models import CooperativeGame
+        duration = data['duration_seconds']
+        if battle.mode != 'cooperative' or CooperativeGame.query.filter_by(battle_id=battle.id).first():
+            return fail('Во время матча используйте продление во вкладке общего поля.', 409)
+        if type(duration) is not int or not 300 <= duration <= 10800:
+            return fail('Длительность: от 5 до 180 минут.', 400)
+        battle.duration_seconds = duration
     title = None
     if "title" in data:
         title = (data.get("title") or "").strip()
@@ -112,7 +175,11 @@ def start_battle(battle_id):
         return fail("Привяжите инвайт перед запуском батла.", 422)
     if not battles_service.list_battle_tasks(battle.id):
         return fail("Добавьте задачи перед запуском батла.", 422)
-    started = battles_service.start_battle(battle)
+    try:
+        started = battles_service.start_battle(battle)
+    except ValueError as error:
+        db.session.rollback()
+        return fail(str(error), 422)
     created_rooms = matchmaker_service.run_matchmaking(started.id)
     realtime_service.emit_battle_status_changed(started.id, started.status)
     for room in created_rooms:
@@ -158,6 +225,8 @@ def delete_battle(battle_id):
         return fail("Only finished battles can be deleted", 400)
     if err == "scoring_history_exists":
         return fail("Scored battles must be retained for rating history", 409)
+    if err == 'guard_release_pending':
+        return fail('Guard ещё снимает ограничения. Повторите удаление позже.', 409)
     if not deleted:
         return fail("Delete failed", 400)
 
@@ -174,6 +243,12 @@ def leaderboard(battle_id):
         return fail("Forbidden", 403)
     battles_service.tick_timeouts(battle)
 
+    if battle.mode == 'cooperative':
+        from ..services.cooperative_service import leaderboard as cooperative_leaderboard
+        rows = cooperative_leaderboard(battle.id)
+        return ok({'battle_id': str(battle.id), 'participants': [
+            {**row, 'season_points': row['damage'], 'rating': 0, 'is_online': presence_runtime.is_online(row['user_id'])}
+            for row in rows]})
     rows = battle_standings(battle.id)
     return ok({"battle_id": str(battle.id), "participants": [
         {**row, "is_online": presence_runtime.is_online(row["user_id"])} for row in rows
@@ -267,6 +342,8 @@ def add_task_package(battle_id, package_id):
     battle = battles_service.get_battle_or_none(battle_id)
     if not battle:
         return fail("Not found", 404)
+    if _catalog_locked(battle):
+        return fail('Каталог кооператива зафиксирован при старте.', 409)
     package, err = battles_service.add_task_package_to_battle(battle, package_id)
     if err == "package_not_found":
         return fail("Package not found", 404)
@@ -279,6 +356,8 @@ def remove_task_package(battle_id, package_id):
     battle = battles_service.get_battle_or_none(battle_id)
     if not battle:
         return fail("Not found", 404)
+    if _catalog_locked(battle):
+        return fail('Каталог кооператива зафиксирован при старте.', 409)
     removed = battles_service.remove_task_package_from_battle(battle, package_id)
     return ok({"removed": removed})
 
@@ -289,6 +368,8 @@ def add_task(battle_id, task_id):
     battle = battles_service.get_battle_or_none(battle_id)
     if not battle:
         return fail("Not found", 404)
+    if _catalog_locked(battle):
+        return fail('Каталог кооператива зафиксирован при старте.', 409)
     task, err = battles_service.add_task_to_battle(battle, task_id)
     if err == "task_not_found":
         return fail("Task not found", 404)
@@ -301,8 +382,18 @@ def remove_task(battle_id, task_id):
     battle = battles_service.get_battle_or_none(battle_id)
     if not battle:
         return fail("Not found", 404)
+    if _catalog_locked(battle):
+        return fail('Каталог кооператива зафиксирован при старте.', 409)
     removed = battles_service.remove_task_from_battle(battle, task_id)
     return ok({"removed": removed})
+
+
+def _catalog_locked(battle):
+    from ..models import CooperativeGame
+    if battle.mode == 'cooperative':
+        from ..services.scoring_service import lock_scoring
+        lock_scoring()
+    return battle.mode == 'cooperative' and CooperativeGame.query.filter_by(battle_id=battle.id).first() is not None
 
 
 @battles_bp.put("/battles/<battle_id>/invite")

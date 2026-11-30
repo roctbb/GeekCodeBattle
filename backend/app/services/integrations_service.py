@@ -159,8 +159,8 @@ def apply_checker_result(payload):
     submission.checker_status_raw = status
 
     match = db.session.get(Match, submission.match_id)
-    from ..models import Task
-    task = db.session.get(Task, match.task_id) if match else None
+    from .rooms_service import get_task_for_match
+    task = get_task_for_match(match)
     tests_passed, tests_total = checker_test_counts(
         payload, check_type=task.check_type if task else None, tests=task_tests(task))
     submission.checker_comment_raw = checker_feedback_raw({
@@ -177,6 +177,17 @@ def apply_checker_result(payload):
     submission.hidden_tests_total = _to_int_or_none(payload.get("hidden_tests_total"))
 
     room = db.session.get(Room, match.room_id) if match else None
+    battle = db.session.get(Battle, room.battle_id) if room else None
+    if battle and battle.mode == 'cooperative':
+        from .cooperative_service import reward_acceptance, game_for, publish
+        from ..extensions import socketio
+        reward_acceptance(submission, match)
+        db.session.commit()
+        socketio.emit('cooperative_updated', {'battle_id': str(battle.id)}, room=f'user:{submission.student_id}')
+        game = game_for(battle.id)
+        if game:
+            publish(battle.id, game.world)
+        return submission
     match_is_active = bool(match and match.finished_at is None)
     participant = None
     became_accepted = False

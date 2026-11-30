@@ -9,6 +9,8 @@ def player_state(user):
     base = (db.session.query(MatchParticipant, Match, Room)
             .join(Match, Match.id == MatchParticipant.match_id)
             .join(Room, Room.id == Match.room_id)
+            .join(Battle, Battle.id == Room.battle_id)
+            .filter(Battle.mode != 'cooperative')
             .filter(MatchParticipant.student_id == user.id))
     active = base.filter(Match.finished_at.is_(None), Room.status == 'active',
                          MatchParticipant.accepted_at.is_(None),
@@ -18,6 +20,13 @@ def player_state(user):
     queued = (QueueEntry.query.join(Battle).filter(QueueEntry.user_id == user.id,
                Battle.status.in_(['lobby_open', 'running']))
               .order_by(QueueEntry.enqueued_at.desc()).first())
+    cooperative_entry = queued
+    if not active and not queued:
+        cooperative_entry = QueueEntry.query.join(Battle).filter(QueueEntry.user_id == user.id,
+            Battle.mode == 'cooperative', Battle.status.in_(['stopped', 'finished'])).order_by(QueueEntry.enqueued_at.desc()).first()
+    if not active and cooperative_entry and db.session.get(Battle, cooperative_entry.battle_id).mode == 'cooperative':
+        return {'result_battle_id': None, 'room_id': None, 'match_id': None,
+                'battle_id': str(cooperative_entry.battle_id), 'last_result': None, 'cooperative': True}
     latest = base.filter(or_(Match.finished_at.is_not(None), MatchParticipant.accepted_at.is_not(None),
                             MatchParticipant.result_type == 'loss')).order_by(Match.created_at.desc()).first()
     last_result = None

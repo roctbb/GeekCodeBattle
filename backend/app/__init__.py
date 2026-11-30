@@ -71,6 +71,8 @@ def create_app(config=None) -> Flask:
     app.config.from_object(Config)
     if config:
         app.config.update(config)
+    from .services.geekexecutor import validate_config
+    validate_config(app.config)
     if app.config["PROXY_FIX_ENABLED"]:
         # The container proxy forwards one trusted protocol value and appends an IP.
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=2, x_proto=1)
@@ -96,6 +98,7 @@ def create_app(config=None) -> Flask:
     from .routes.integrations import integrations_bp
     from .routes.results import results_bp
     from .routes.course_planner import planner_bp
+    from .routes.cooperative import cooperative_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(battles_bp)
@@ -107,7 +110,17 @@ def create_app(config=None) -> Flask:
     app.register_blueprint(integrations_bp)
     app.register_blueprint(results_bp)
     app.register_blueprint(planner_bp)
+    app.register_blueprint(cooperative_bp)
     app.register_blueprint(planner_bp, url_prefix='/api/integrations/course-planner/v1', name='course_planner_api')
+
+    from .services.guard_service import request_guard
+    app.before_request(request_guard)
+
+    @app.after_request
+    def private_api(response):
+        if request.path.startswith('/api/'):
+            response.headers['Cache-Control'] = 'no-store'
+        return response
 
     @socketio.on("subscribe")
     def handle_subscribe(data):
@@ -121,6 +134,25 @@ def create_app(config=None) -> Flask:
         scopes = allowed_scopes(user, data)
         if scopes is None:
             return {"error": "Forbidden"}
+        from .models import Battle, Room, Match
+        from .utils import as_uuid
+        from .services.guard_service import require_access
+        from werkzeug.exceptions import HTTPException
+        battle_ids = {scopes['battle_id']} if scopes['battle_id'] else set()
+        if scopes['room_id']:
+            battle_ids.add(str(db.session.get(Room, as_uuid(scopes['room_id'])).battle_id))
+        if scopes['match_id']:
+            match = db.session.get(Match, as_uuid(scopes['match_id']))
+            battle_ids.add(str(db.session.get(Room, match.room_id).battle_id))
+        if len(battle_ids) > 1:
+            return {'error': 'Forbidden'}
+        proof = data.get('guard') if isinstance(data.get('guard'), dict) else {}
+        try:
+            for battle_id in battle_ids:
+                require_access(db.session.get(Battle, as_uuid(battle_id)), user,
+                    operation=['socket', scopes], ticket=proof.get('ticket'), proof_ids=proof.get('proof_ids'))
+        except HTTPException as error:
+            return error.response.get_json() if error.response else {'error': 'Forbidden'}
         sid = request.sid
         previous_battle = _socket_scope_by_sid.get(sid, {}).get("battle")
         if previous_battle:

@@ -215,7 +215,7 @@ def run_matchmaking(battle_id) -> list[dict]:
     from .scoring_service import lock_scoring
     lock_scoring()
     battle = db.session.get(Battle, battle_id)
-    if not battle or battle.status != "running" or not battle.invite_code:
+    if not battle or battle.mode == 'cooperative' or battle.status != "running" or not battle.invite_code:
         return []
 
     created = []

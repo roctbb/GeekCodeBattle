@@ -184,7 +184,15 @@ def get_winner_info(participants: list[MatchParticipant]):
     return winner, winner_ts, winners
 
 
+def is_cooperative_match(match):
+    from ..models import Battle
+    room = db.session.get(Room, match.room_id) if match else None
+    return bool(room and db.session.get(Battle, room.battle_id).mode == 'cooperative')
+
+
 def try_finalize_after_submission(match: Match, *, commit=True):
+    if is_cooperative_match(match):
+        return False
     if match is None or match.finished_at is not None:
         return False
 
@@ -202,6 +210,8 @@ def try_finalize_after_submission(match: Match, *, commit=True):
 
 
 def award_instant_winner_points(match: Match, student_id, *, commit=True) -> int:
+    if is_cooperative_match(match):
+        return 0
     lock_scoring()
     if match is None or student_id is None:
         return 0
@@ -271,6 +281,8 @@ def award_instant_winner_points(match: Match, student_id, *, commit=True) -> int
 
 
 def finalize_match(match: Match, finished_by: str = "accepted", *, commit=True) -> Match:
+    if is_cooperative_match(match):
+        return match
     lock_scoring()
     locked_match = (
         db.session.query(Match)

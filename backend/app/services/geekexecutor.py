@@ -4,10 +4,12 @@ from hashlib import sha256
 from hmac import compare_digest
 import json
 import time
+from datetime import datetime, timezone
 
 from flask import abort, current_app, request
 import jwt
 import requests
+from urllib.parse import urlsplit
 from sqlalchemy.dialects.postgresql import insert
 
 from ..extensions import db
@@ -15,6 +17,24 @@ from ..models import BattleExecution, CodeRun, ExecutionArtifact, Match, Room, S
 from ..utils import as_uuid
 
 CLIENT = "geekcodebattle"
+
+
+def validate_config(config):
+    if not config.get('GEEKEXECUTOR_URL'):
+        return
+    url = urlsplit(config['GEEKEXECUTOR_URL'])
+    if (url.scheme not in {'http', 'https'} or not url.hostname or url.username or url.password
+            or url.query or url.fragment):
+        raise ValueError('GEEKEXECUTOR_URL must be an HTTP(S) service URL without credentials or query')
+    _ = url.port
+    if len(config.get('GEEKEXECUTOR_SECRET') or '') < 32:
+        raise ValueError('GEEKEXECUTOR_SECRET requires at least 32 characters')
+
+
+def retryable(error):
+    return (isinstance(error, (requests.Timeout, requests.ConnectionError))
+            or isinstance(error, requests.HTTPError) and error.response is not None
+            and (error.response.status_code == 429 or error.response.status_code >= 500))
 
 
 def signing_key():
@@ -48,11 +68,48 @@ def authenticate(purpose):
         abort(401)
 
 
-def store(data):
+def store(data, *, feedback=False):
+    artifact_lock()
     digest = sha256(data).hexdigest()
-    db.session.execute(insert(ExecutionArtifact).values(digest=digest, content=data)
+    db.session.execute(insert(ExecutionArtifact).values(digest=digest, content=data, source_only=not feedback)
                        .on_conflict_do_nothing(index_elements=["digest"]))
+    if feedback:
+        # Upload tokens are content-scoped, not execution-scoped. Protect these
+        # blobs until the protocol can prove that no callback still needs them.
+        ExecutionArtifact.query.filter_by(digest=digest).update({'source_only': False}, synchronize_session=False)
     return digest
+
+
+def artifact_lock():
+    # Serialize blob creation with deletion, including attempts in other battles.
+    if db.session.get_bind().dialect.name == 'postgresql':
+        db.session.execute(db.text('SELECT pg_advisory_xact_lock(734290112)'))
+
+
+def blob_ids(value):
+    if isinstance(value, dict):
+        if value.get('type') == 'blob' and isinstance(value.get('blob_id'), str):
+            yield value['blob_id']
+        for item in value.values():
+            yield from blob_ids(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from blob_ids(item)
+
+
+def purge_executions(ids):
+    """Called in the same transaction, before deleting source attempts."""
+    artifact_lock()
+    runs = BattleExecution.query.filter(BattleExecution.id.in_(ids)).all()
+    candidates = {digest for run in runs for digest in blob_ids(run.snapshot)}
+    BattleExecution.query.filter(BattleExecution.id.in_(ids)).delete(synchronize_session=False)
+    if candidates:
+        for snapshot_value, in db.session.query(BattleExecution.snapshot).yield_per(100):
+            candidates.difference_update(blob_ids(snapshot_value))
+            if not candidates:
+                break
+        if candidates:
+            ExecutionArtifact.query.filter(ExecutionArtifact.digest.in_(candidates), ExecutionArtifact.source_only.is_(True)).delete(synchronize_session=False)
 
 
 def field(text):
@@ -89,8 +146,9 @@ def snapshot(execution_id, attempt, task_text, check_type, config):
                     reference_answer=cfg.get("reference_answer", ""), gpt_model=cfg.get("gpt_model")))
 
 
-def dispatch(execution_id, practice, task_text, check_type, config):
-    signing_key()
+def prepare(execution_id, practice, task_text, check_type, config):
+    """Can be committed atomically with the attempt, before any network request."""
+    validate_config(current_app.config)
     record_id = as_uuid(execution_id)
     run = db.session.get(BattleExecution, record_id)
     if run is None:
@@ -99,7 +157,13 @@ def dispatch(execution_id, practice, task_text, check_type, config):
                               snapshot=snapshot(execution_id, attempt, task_text, check_type, config))
         attempt.external_run_id = execution_id
         db.session.add(run)
-        db.session.commit()  # The executor can fetch its snapshot before the POST returns.
+    return run
+
+
+def dispatch(execution_id, practice, task_text, check_type, config):
+    signing_key()
+    run = prepare(execution_id, practice, task_text, check_type, config)
+    db.session.commit()  # The executor can fetch its snapshot before the POST returns.
     body = json.dumps(dict(execution_id=execution_id, submission_id=execution_id), separators=(",", ":")).encode()
     url = current_app.config["GEEKEXECUTOR_URL"].rstrip("/") + "/api/executions"
     for attempt_number in range(2):
@@ -117,7 +181,42 @@ def dispatch(execution_id, practice, task_text, check_type, config):
         ack = response.json()
         if response.status_code != 202 or ack.get("accepted") is not True or ack.get("execution_id") != execution_id:
             raise ValueError("GeekExecutor did not acknowledge the execution")
+        run.dispatched_at = datetime.now(timezone.utc)
+        db.session.commit()
         return {"job_id": execution_id}
+
+
+def recover_deliveries():
+    """The executor deduplicates execution_id, including a lost HTTP acknowledgement."""
+    if not current_app.config.get('GEEKEXECUTOR_URL'):
+        return 0
+    from datetime import timedelta
+    from ..models import Battle
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(seconds=15)
+    deadline = now - timedelta(seconds=current_app.config['SUBMISSION_CHECK_TIMEOUT_SECONDS'])
+    ids = [row[0] for row in db.session.query(BattleExecution.id).join(Submission, Submission.id == BattleExecution.id)
+           .join(Match, Match.id == Submission.match_id).join(Room, Room.id == Match.room_id)
+           .join(Battle, Battle.id == Room.battle_id).filter(
+               Battle.mode == 'cooperative', Submission.verdict == 'queued', Submission.created_at <= cutoff,
+               Submission.created_at > deadline, BattleExecution.dispatched_at.is_(None))
+           .order_by(Submission.created_at).limit(2).all()]
+    db.session.rollback()
+    for execution_id in ids:
+        try:
+            run = db.session.get(BattleExecution, execution_id)
+            task = run.snapshot['task']
+            dispatch(str(execution_id), False, task['public_text'], task['check_type'], {})
+        except Exception as error:
+            db.session.rollback()
+            current_app.logger.exception('Executor delivery retry failed for %s', execution_id)
+            if not retryable(error):
+                Submission.query.filter_by(id=execution_id, verdict='queued').update({
+                    'verdict': 'internal_error', 'checker_status_raw': 'dispatch_rejected',
+                    'checker_comment_raw': 'Проверяющая система отклонила запрос. Сообщите преподавателю.',
+                    'callback_received_at': now}, synchronize_session=False)
+                db.session.commit()
+    return len(ids)
 
 
 def snapshot_with_urls(run):
@@ -166,10 +265,14 @@ def feedback(run, value):
             if key in stats:
                 payload[key] = stats[key]
         details = []
-        for test, detail in zip(task["test_config"]["tests"], stats.get("details", [])):
-            row = {"ok": detail.get("ok")}
+        raw_details = stats.get('details', [])
+        raw_details = raw_details if isinstance(raw_details, list) else []
+        aligned = len(raw_details) == len(task['test_config']['tests'])
+        for test, detail in zip(task["test_config"]["tests"], raw_details):
+            detail = detail if isinstance(detail, dict) else {}
+            row = {"ok": detail.get("ok") if type(detail.get('ok')) is bool else None}
             # Never persist hidden output in any field used for student feedback.
-            if not test.get("hidden"):
+            if aligned and not test.get("hidden"):
                 for key in ("got", "error"):
                     if isinstance(detail.get(key), dict):
                         row[key] = feedback_text(detail[key])

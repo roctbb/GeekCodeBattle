@@ -44,6 +44,9 @@ def match_participants(match_id):
 @matches_bp.post("/matches/<match_id>/rejudge")
 @role_required("teacher", "admin")
 def rejudge(match_id):
+    from ..services.scoring_service import is_cooperative_match
+    if is_cooperative_match(matches_service.get_match_or_none(match_id)):
+        return fail('Кооперативный матч не использует парные результаты и Elo.', 409)
     data = request.get_json() or {}
     reason = (data.get("reason") or "").strip()
     new_results = data.get("new_results")

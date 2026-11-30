@@ -9,12 +9,13 @@ from test_reliability import setup_room
 
 
 def test_executor_submissions_grade_once_and_practice_stays_private(app, monkeypatch):
-    from app.extensions import db
+    from app.extensions import db, socketio
     from app.models import CodeRun, Match, ScoreEvent, Submission, Task
     from app.services import checker, geekexecutor, rooms_service
 
     teacher, _, players, room = setup_room(app)
     player = players[0][0]
+    progress_socket = socketio.test_client(app, flask_test_client=player)
     path = "/api/v1/rooms/" + room["room_id"]
     key = "battle-test-key-" * 3
     app.config.update(GEEKEXECUTOR_URL="http://executor", GEEKEXECUTOR_SECRET=key)
@@ -62,6 +63,19 @@ def test_executor_submissions_grade_once_and_practice_stays_private(app, monkeyp
         maximum = 1 if practice else 2
         assert snapshot["task"]["points"] == maximum
         assert ("private value" in json.dumps(snapshot)) == (not practice)
+        event = dict(execution_id=ident, sequence=2, phase='testing', completed=0, total=maximum,
+                     message='private diagnostic must not be public')
+        assert teacher.post(api + '/progress', json=event).status_code == 401
+        assert call('POST', api + '/progress', 'execution-progress', event).status_code == 200
+        assert call('POST', api + '/progress', 'execution-progress', {**event, 'sequence': 1, 'phase': 'preparing'}).status_code == 200
+        notifications=[e for e in progress_socket.get_received() if e['name']=='execution_progress']
+        assert len(notifications)==1 and notifications[0]['args'][0]['phase']=='testing'
+        with app.app_context():
+            from app.models import BattleExecution
+            progress = db.session.get(BattleExecution, UUID(ident)).progress
+            assert progress == {k: event[k] for k in ('execution_id', 'sequence', 'phase', 'completed', 'total')}
+        if practice:
+            assert player.get(path + '/runs/' + ident).json['execution_progress']['phase'] == 'testing'
         details = [{"ok": True, "got": {"text": "4", "type": "inline", "bytes": 1, "sha256": sha256(b"4").hexdigest()}}]
         if not practice:
             details.append({"ok": True, "got": {"text": "private output", "type": "inline"}})
@@ -79,3 +93,55 @@ def test_executor_submissions_grade_once_and_practice_stays_private(app, monkeyp
                 assert record.verdict == ("completed" if practice else "accepted")
                 assert "private" not in record.checker_comment_raw
                 assert ScoreEvent.query.count() == (0 if practice else 1)
+        if not practice:
+            own_history = player.get(path + '/submissions')
+            assert own_history.status_code == 200 and own_history.json[0]['id'] == ident
+            assert own_history.json[0]['tests'][0]['actual'] == '4'
+            assert players[1][0].get(path + '/submissions').json == []
+            with app.app_context():
+                from app.services.reports_service import submission_out
+                sub = db.session.get(Submission, UUID(ident))
+                match = db.session.get(Match, sub.match_id)
+                report = submission_out(sub, match, db.session.get(Task, match.task_id))
+                assert report['tests'][0] == {'number': 1, 'hidden': False, 'passed': True,
+                                               'input': '2', 'expected': '4', 'actual': '4'}
+                assert report['tests'][1] == {'number': 2, 'hidden': True, 'passed': True}
+                assert 'private value' not in json.dumps(report) and 'private output' not in json.dumps(report)
+    progress_socket.disconnect()
+def test_snapshot_cleanup_preserves_shared_and_feedback_blobs(app):
+    from uuid import uuid4
+    from app.extensions import db
+    from app.models import BattleExecution, ExecutionArtifact
+    from app.services import geekexecutor
+    with app.app_context():
+        shared = geekexecutor.store(b'shared' * 12000)
+        private = geekexecutor.store(b'private' * 12000)
+        feedback = geekexecutor.store(b'feedback' * 12000, feedback=True)
+        reused_bytes = b'reused-as-feedback' * 5000
+        reused = geekexecutor.store(reused_bytes)
+        first, second = uuid4(), uuid4()
+        blob = lambda digest: {'type': 'blob', 'blob_id': digest}
+        db.session.add_all([BattleExecution(id=first, practice=False, snapshot={'data': [blob(shared), blob(private), blob(feedback), blob(reused)]}),
+                            BattleExecution(id=second, practice=False, snapshot=blob(shared))])
+        db.session.commit()
+        key = 'feedback-protocol-test-key' * 2
+        app.config['GEEKEXECUTOR_SECRET'] = key
+        client = app.test_client()
+        def signed(purpose, body):
+            now = int(time.time())
+            token = jwt.encode(dict(iss='geekexecutor', aud='geekcodebattle', purpose=purpose, iat=now,
+                exp=now+60, body_sha256=sha256(body).hexdigest()), key, algorithm='HS256')
+            return {'Authorization': 'Bearer '+token}
+        body = json.dumps({'ids': [reused]}).encode()
+        status = client.post('/api/executor/test-artifacts/status', data=body, content_type='application/json',
+                             headers=signed('test-artifacts', body))
+        assert status.json == {'missing': [reused]}
+        assert client.put('/api/executor/test-artifacts/'+reused, data=reused_bytes,
+                          headers=signed('test-artifact-upload', reused_bytes)).status_code == 200
+        geekexecutor.purge_executions([first])
+        db.session.commit()
+        assert BattleExecution.query.filter_by(id=first).count() == 0
+        assert ExecutionArtifact.query.filter_by(digest=private).count() == 0
+        assert ExecutionArtifact.query.filter_by(digest=shared).count() == 1
+        assert ExecutionArtifact.query.filter_by(digest=feedback).count() == 1
+        assert geekexecutor.feedback_text(dict(type='blob', blob_id=reused, sha256=reused, bytes=len(reused_bytes)))

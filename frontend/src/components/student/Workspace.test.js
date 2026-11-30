@@ -39,102 +39,30 @@ it.each([
   } }, global })
   await wrapper.get('.send-button').trigger('click')
   expect(wrapper.emitted('submit')).toHaveLength(1)
-  expect(wrapper.findAll('.console-tabs button')[2].attributes('aria-pressed')).toBe('true')
-  expect(wrapper.text()).toContain(label)
-  expect(wrapper.get('.submission-test-count').text()).toBe('Пройдено тестов: 2 из 7 (включая скрытые)')
+  expect(wrapper.find('.run-button').exists()).toBe(false)
+  await wrapper.get('.submission-pipeline button').trigger('click')
+  expect(wrapper.get('dialog').text()).toContain(label)
+  expect(wrapper.get('dialog').text()).toContain('2 из 7 тестов пройдено')
 })
 
 it('does not invent a zero count for pending or unknown results', async () => {
   wrapper = mount(StudentActiveRoomView, { props: { ...props, mySubmission: {
     id: 'sub', verdict: 'queued', tests_passed: null, tests_total: null,
   } }, global })
-  await wrapper.findAll('.console-tabs button')[2].trigger('click')
+  await wrapper.get('.submission-pipeline button').trigger('click')
   expect(wrapper.text()).toContain('Проверяется')
   expect(wrapper.find('.submission-test-count').exists()).toBe(false)
 })
 
-it('runs custom input independently of scored submission and marks stale results', async () => {
-  api.post.mockResolvedValue({
-    data: {
-      id: 'run',
-      kind: 'custom',
-      language: 'python',
-      source_code: 'print(3)',
-      verdict: 'completed',
-      tests: [{ input: '9', actual: '3', expected: null }],
-    },
-  })
-  wrapper = mount(StudentActiveRoomView, { props, global })
-  await wrapper.findAll('.console-tabs button')[1].trigger('click')
-  await wrapper.get('#custom-input').setValue('9')
-  await wrapper
-    .findAll('button')
-    .find((b) => b.attributes('aria-label') === 'Запустить свой ввод')
-    .trigger('click')
+it('offers only submission on all tests and keeps examples read-only',async()=>{
+  wrapper=mount(StudentActiveRoomView,{props,global})
+  expect(wrapper.find('.custom-test-toggle').exists()).toBe(false)
+  expect(wrapper.find('.run-button').exists()).toBe(false)
+  expect(wrapper.find('.example-row button').exists()).toBe(false)
+  wrapper.findComponent({name:'SolutionEditor'}).vm.$emit('run')
   await flushPromises()
-  expect(api.post).toHaveBeenCalledWith(
-    '/rooms/room/runs',
-    { kind: 'custom', language: 'python', source_code: 'print(3)', input: '9' },
-    expect.any(Object),
-  )
-  expect(wrapper.emitted('submit')).toBeUndefined()
-  expect(wrapper.get('.run-output').text()).toBe('3')
-  expect(wrapper.find('.notice-warning').exists()).toBe(false)
-  await wrapper.get('#custom-input').setValue('10')
-  expect(wrapper.text()).toContain('предыдущей версии кода или входных данных')
-  await wrapper.get('#custom-input').setValue('9')
-  expect(wrapper.find('.notice-warning').exists()).toBe(false)
-  await wrapper.setProps({ submitCode: 'print(4)' })
-  expect(wrapper.text()).toContain(
-    'Результат относится к предыдущей версии кода',
-  )
-})
-
-it('does not apply a delayed run result after changing rooms', async () => {
-  let resolve
-  api.post.mockReturnValue(
-    new Promise((r) => {
-      resolve = r
-    }),
-  )
-  wrapper = mount(StudentActiveRoomView, { props, global })
-  await wrapper
-    .findAll('button')
-    .find((b) => b.attributes('aria-label') === 'Проверить примеры')
-    .trigger('click')
-  await wrapper.setProps({ roomId: 'next-room' })
-  resolve({
-    data: {
-      id: 'old',
-      kind: 'examples',
-      verdict: 'completed',
-      message: 'OLD RESULT',
-      tests: [],
-    },
-  })
-  await flushPromises()
-  expect(wrapper.text()).not.toContain('OLD RESULT')
-})
-
-it('resumes an existing checker job after returning to the editor', async () => {
-  vi.useFakeTimers()
-  api.post.mockRejectedValue({ response: { status: 409, data: { error: {
-    message: 'Previous run is still being checked', details: { run_id: 'pending-run' },
-  } } } })
-  api.get.mockResolvedValueOnce({ data: {
-    id: 'pending-run', kind: 'examples', verdict: 'queued', tests: [],
-  } }).mockResolvedValueOnce({ data: {
-    id: 'pending-run', kind: 'examples', verdict: 'completed',
-    language: 'python', source_code: 'print(3)', tests: [{ actual: '3', expected: '3', passed: true }],
-  } })
-  wrapper = mount(StudentActiveRoomView, { props, global })
-  await wrapper.get('.run-button').trigger('click')
-  await flushPromises()
-  expect(api.get).toHaveBeenCalledWith('/rooms/room/runs/pending-run', expect.any(Object))
-  expect(wrapper.text()).toContain('Код выполняется')
-  await vi.advanceTimersByTimeAsync(1200)
-  expect(wrapper.text()).toContain('Пройден')
-  expect(wrapper.text()).not.toContain('Предыдущий запуск ещё проверяется')
+  expect(wrapper.emitted('submit')).toHaveLength(1)
+  expect(api.post).not.toHaveBeenCalled()
 })
 
 it('keeps the task and editor locked throughout the server countdown', async () => {
@@ -170,7 +98,7 @@ it('keeps the task and editor locked throughout the server countdown', async () 
   expect(wrapper.emitted('round-start')).toHaveLength(2)
 })
 
-it('binds official diagnostics to the source and clears them after editing or a newer successful run', async () => {
+it('binds official diagnostics to the source and clears them after editing or a newer successful submission', async () => {
   const code = 'x = 1\nprint(x / 0)'
   wrapper = mount(StudentActiveRoomView, { props: { ...props, submitCode: code, mySubmission: {
     id: 'sub', language: 'python', source_code: code, created_at: '2026-10-17T12:00:00Z', verdict: 'internal_error',
@@ -181,9 +109,7 @@ it('binds official diagnostics to the source and clears them after editing or a 
   await wrapper.setProps({ submitCode: code + '\nprint(3)' })
   expect(editor.props('diagnostics')).toBeNull()
   await wrapper.setProps({ submitCode: code })
-  api.post.mockResolvedValueOnce({ data: { id: 'run', created_at: '2026-10-17T12:01:00Z', language: 'python', source_code: code, kind: 'examples', verdict: 'completed', tests: [{ passed: true, actual: '3', expected: '3' }] } })
-  await wrapper.get('.run-button').trigger('click')
-  await flushPromises()
+  await wrapper.setProps({mySubmission:{id:'new',language:'python',source_code:code,created_at:'2026-10-17T12:01:00Z',verdict:'accepted'}})
   expect(editor.props('diagnostics').items).toEqual([])
   expect(wrapper.find('.code-diff').exists()).toBe(false)
 })
@@ -203,7 +129,7 @@ it('uses a compact fullscreen layout without recreating the editor and restores 
   await flushPromises()
   expect(wrapper.get('.arena').classes()).not.toContain('is-fullscreen')
   expect(document.body.style.overflow).toBe(original)
-  expect(wrapper.get('.run-button').attributes('aria-keyshortcuts')).toContain('+Enter')
+  expect(wrapper.find('.run-button').exists()).toBe(false)
   expect(wrapper.get('.send-button').attributes('aria-keyshortcuts')).toContain('+Shift+Enter')
 })
 

@@ -1,0 +1,14 @@
+#!/bin/sh
+# An explicit deployment allowlist; never grant arbitrary HTTPS connections.
+GUARD_CONNECT_SRC=''
+for origin in ${GUARD_CONNECT_ORIGINS:-}; do
+  case "$origin" in
+    https://*) authority=${origin#https://} ;;
+    *) echo 'GUARD_CONNECT_ORIGINS requires exact HTTPS origins' >&2; exit 1 ;;
+  esac
+  case "$authority" in
+    ''|*[!A-Za-z0-9.:-]*) echo 'Invalid origin in GUARD_CONNECT_ORIGINS' >&2; exit 1 ;;
+  esac
+  GUARD_CONNECT_SRC="$GUARD_CONNECT_SRC $origin"
+done
+export GUARD_CONNECT_SRC

@@ -15,7 +15,7 @@
       <template #preferences="{ embedded }"><InterfaceSettings :embedded="embedded" v-model:theme-preference="themePreference" :audio-enabled="audioEnabled" v-model:audio-volume="audioVolume" v-model:animation-enabled="animationEnabled" :reduced-motion="reducedMotion" @toggle-audio="toggleAudio" /></template>
     </AppTopbar>
 
-    <main class="container py-4" :class="{ 'arena-container': myRoom.room_id && showPlayerUi && !isPersonalResults }">
+    <main class="container py-4" :class="{ 'arena-container': (myRoom.room_id || selectedBattle?.mode==='cooperative' && studentJoinedBattleId) && showPlayerUi && !isPersonalResults }">
       <div v-if="me && (connectionState !== 'online' || dataError)" class="notice notice-warning mb-3" role="status">
         <span>{{ dataError || (connectionState === 'connecting' ? 'Подключаемся к игре…' : 'Соединение потеряно. Черновик остаётся на этом устройстве.') }}</span>
         <button class="btn btn-sm btn-outline-secondary" @click="retryConnection">Повторить</button>
@@ -62,7 +62,12 @@
               :section="String(route.query.view || 'overview')"
               @update:section="setTeacherSection"
               :refresh-key="reportVersion"
+              :cooperative-live-state="cooperativeLiveState"
+              :cooperative-refresh-key="cooperativeRefreshKey"
+              :me-id="me.id"
               @invite-saved="onInviteSaved"
+              @guard-saved="loadBattles"
+              @updated="loadBattles"
               @open-student="openStudentReport"
               :battle-tasks="battleTasks"
               :task-packages="taskPackages"
@@ -87,11 +92,15 @@
               v-else
               :show-create-battle-form="showCreateBattleForm"
               :new-battle-title="newBattleTitle"
+              :new-battle-mode="newBattleMode"
+              :new-battle-duration="newBattleDuration"
               :new-battle-package-ids="newBattlePackageIds"
               :task-packages="taskPackages"
               :battles="battles"
               @toggle-create="showCreateBattleForm = !showCreateBattleForm"
               @update:new-battle-title="newBattleTitle = $event"
+              @update:new-battle-mode="newBattleMode = $event"
+              @update:new-battle-duration="newBattleDuration = $event"
               @toggle-new-battle-package="toggleNewBattlePackage"
               @create-battle="createBattle"
               @open-battle="openBattleDashboard"
@@ -140,8 +149,9 @@
         </template>
 
         <template v-else>
+          <CooperativeView v-if="selectedBattle?.mode === 'cooperative' && studentJoinedBattleId" :key="selectedBattle.id" :battle="selectedBattle" :me-id="me.id" :live-state="cooperativeLiveState" :refresh-key="cooperativeRefreshKey" :effects="effectsEnabled" @leave="leaveQueue" />
           <StudentActiveRoomView
-            v-if="myRoom.room_id"
+            v-else-if="myRoom.room_id"
             :room-status="roomData.status"
             :active-battle-title="activeBattleTitle"
             :room-id="myRoom.room_id"
@@ -167,6 +177,7 @@
             @round-start="syncData"
             @countdown="playSound('countdown')"
             @restore-draft="restorePreviousDraft"
+            @restore-attempt="restoreSubmission"
           />
 
           <StudentJoinedBattleView
@@ -225,6 +236,7 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, reacti
 import { resultLabel, verdictLabel } from './labels'
 import { defaultSourceCode } from './solutionTemplates'
 import api from './api'
+import { proveInClassroom, waitForGuardPolicy } from './guardProof'
 import { io } from 'socket.io-client'
 import { useRoute, useRouter } from 'vue-router'
 import AppTopbar from './components/AppTopbar.vue'
@@ -243,6 +255,7 @@ const TeacherPackageDetailsView = defineAsyncComponent(() => import('./component
 const isSavingPackageTask = ref(false)
 const TeacherTaskEditorView = defineAsyncComponent(() => import('./components/teacher/TeacherTaskEditorView.vue'))
 const StudentActiveRoomView = defineAsyncComponent(() => import('./components/student/StudentActiveRoomView.vue'))
+const CooperativeView = defineAsyncComponent(() => import('./components/cooperative/CooperativeView.vue'))
 import StudentBattleLobbyView from './components/student/StudentBattleLobbyView.vue'
 import StudentJoinedBattleView from './components/student/StudentJoinedBattleView.vue'
 const StudentResultsView = defineAsyncComponent(() => import('./components/results/StudentResultsView.vue'))
@@ -250,6 +263,8 @@ const BattleResultDetail = defineAsyncComponent(() => import('./components/resul
 
 const me = ref(null)
 const reportVersion = ref(0)
+const cooperativeLiveState = ref(null)
+const cooperativeRefreshKey = ref(0)
 const isPersonalResults = computed(() => route.path.startsWith('/results'))
 const isStudentReportPage = computed(() => route.name === 'battle-student-results')
 const battles = ref([])
@@ -284,6 +299,8 @@ const isAuthRedirecting = ref(false)
 
 const loginForm = reactive({ name: 'Teacher', external_id: 'teacher-1', role: 'teacher' })
 const newBattleTitle = ref('Весенний батл')
+const newBattleMode = ref('duel')
+const newBattleDuration = ref(30)
 const newBattlePackageIds = ref([])
 const submitForm = reactive({ language: 'python', source_code: 'print("hello")' })
 const SUBMIT_DRAFT_STORAGE_PREFIX = 'gcb:submit-draft:v1'
@@ -352,7 +369,7 @@ const teacherPage = computed(() => {
 const teacherPlayMode = computed(() => isTeacher.value && teacherPage.value === 'play')
 const showTeacherConsole = computed(() => isTeacher.value && !teacherPlayMode.value)
 const showPlayerUi = computed(() => !isTeacher.value || teacherPlayMode.value)
-const appScene = computed(() => isPersonalResults.value ? 'scene-results' : showTeacherConsole.value ? 'scene-staff' : myRoom.room_id ? 'scene-arena' : studentJoinedBattleId.value ? 'scene-lobby' : 'scene-entry')
+const appScene = computed(() => isPersonalResults.value ? 'scene-results' : showTeacherConsole.value ? 'scene-staff' : myRoom.room_id || selectedBattle.value?.mode==='cooperative' && studentJoinedBattleId.value ? 'scene-arena' : studentJoinedBattleId.value ? 'scene-lobby' : 'scene-entry')
 const isBattleDetailsPage = computed(() => route.name === 'battle-details')
 const isBattleRoomLogPage = computed(() => route.name === 'battle-room-log')
 const isPackageDetailsPage = computed(() => route.name === 'package-details')
@@ -585,6 +602,18 @@ function setupSocket() {
     syncData().catch(() => {})
   })
   socket.on('disconnect', () => { connectionState.value = 'offline' })
+  socket.on('cooperative_state', payload => {
+    if (payload?.battle_id === selectedBattleId.value) cooperativeLiveState.value = payload
+  })
+  socket.on('cooperative_updated', payload => {
+    if (payload?.battle_id === selectedBattleId.value) cooperativeRefreshKey.value++
+  })
+  socket.on('execution_progress', payload => {
+    if(payload?.practice)return
+    const submission=roomData.mySubmission
+    if(submission?.id===payload?.execution_id && submission.verdict==='queued' && (submission.execution_progress?.sequence ?? -1)<payload.sequence)submission.execution_progress=payload
+    if(selectedBattle.value?.mode==='cooperative')cooperativeRefreshKey.value++
+  })
   socket.on('connect_error', () => { connectionState.value = 'offline' })
   for (const event of ['queue_updated', 'battle_status_changed', 'match_found', 'round_finished', 'leaderboard_updated', 'presence_updated']) {
     socket.on(event, scheduleSync)
@@ -644,10 +673,24 @@ function unbindUnloadHandlers() {
 
 function subscribeSocket() {
   if (!socket || !me.value) return
-  socket.emit('subscribe', {
+  const scopes = {
     battle_id: selectedBattleId.value || myRoom.battle_id || undefined,
     room_id: myRoom.room_id || undefined,
     match_id: myRoom.match_id || undefined
+  }
+  socket.emit('subscribe', scopes, async reply => {
+    if (!reply?.guard_proof) return
+    try {
+      const guard = await proveInClassroom(reply.guard_proof)
+      await waitForGuardPolicy(() => new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(Error('Socket subscription timeout')), 12000)
+        socket?.emit('subscribe', { ...scopes, guard }, result => {
+          clearTimeout(timeout)
+          if (result?.error) reject({ response: { data: result } })
+          else resolve(result)
+        })
+      }))
+    } catch { /* Protected HTTP refreshes report the actionable network error. */ }
   })
 }
 
@@ -730,6 +773,7 @@ function updateSubmitCode(nextCode) {
 }
 
 function updateSubmitLanguage(language) {
+  if(roomData.task?.languages?.length&&!roomData.task.languages.includes(language))return
   if (!['python', 'cpp'].includes(language) || language === submitForm.language) return
   if (myRoom.room_id) writeRoomDraft(myRoom.room_id, submitForm.source_code)
   const stored = readRoomDraft(myRoom.room_id)
@@ -741,6 +785,7 @@ function updateSubmitLanguage(language) {
 async function restoreSubmission(submission) {
   if (!myRoom.room_id || roomData.task?.id !== submission.taskId) return
   if (!['python', 'cpp'].includes(submission.language) || typeof submission.source_code !== 'string') return
+  if(roomData.task?.languages?.length&&!roomData.task.languages.includes(submission.language))return
   const key = draftStorageKey(myRoom.room_id)
   const stored = readRoomDraft(myRoom.room_id) || {}
   const backup = normalizeDraft({ ...stored, source_code: submitForm.source_code, language: submitForm.language })
@@ -870,6 +915,8 @@ async function loadBattles() {
 async function createBattle() {
   const { data } = await api.post('/battles', {
     title: newBattleTitle.value,
+    mode: newBattleMode.value,
+    duration_seconds: Math.round(Number(newBattleDuration.value) * 60),
     package_ids: newBattlePackageIds.value
   })
   notify(`Битва создана: ${data.title}`, 'success')
@@ -1018,12 +1065,12 @@ async function loadLeaderboard(battleId = selectedBattleId.value) {
     const current = leaderboard.participants.find((p) => p.user_id === meId)
     const currentPoints = Number(current?.season_points ?? 0)
     leaderboardPointsMemo[`${battleId}:${meId}`] = currentPoints
-    if (showPlayerUi.value && Number.isFinite(previousPoints) && currentPoints > previousPoints) {
+    if (showPlayerUi.value && selectedBattle.value?.mode!=='cooperative' && Number.isFinite(previousPoints) && currentPoints > previousPoints) {
       const delta = currentPoints - previousPoints
       notify(`Начислено +${delta} очков`, 'info', { silent: true })
     }
     const leader = leaderboard.participants[0]
-    if (showPlayerUi.value && previousLeader && leader?.user_id === meId && previousLeader !== meId) {
+    if (showPlayerUi.value && selectedBattle.value?.mode!=='cooperative' && previousLeader && leader?.user_id === meId && previousLeader !== meId) {
       if (!isPersonalResults.value) showRoundOverlay({ title: 'Новый лидер', subtitle: 'Вы вышли на первое место', positionText: `${previousPlace} → 1`, kind: 'leader', sound: 'success' })
     }
   }
@@ -1110,6 +1157,7 @@ async function loadCurrentRoom() {
   roomData.status = roomRes.data.status
   roomData.participants = roomRes.data.participants || []
   roomData.task = roomRes.data.task || null
+  if(roomData.task?.languages?.length&&!roomData.task.languages.includes(submitForm.language))updateSubmitLanguage(roomData.task.languages[0])
   roomData.leader = roomRes.data.leader || null
   roomData.round = roomRes.data.round || null
   roomData.mySubmission = roomRes.data.my_submission || null
@@ -1210,7 +1258,7 @@ function syncData() {
     } while (syncAgain && me.value)
   })().catch((error) => {
     if (epoch !== sessionEpoch) return
-    dataError.value = error?.response?.status === 401 ? 'Сессия завершена. Войдите снова.' : 'Не удалось обновить данные. Повторяем подключение…'
+    dataError.value = error?.response?.status === 401 ? 'Сессия завершена. Войдите снова.' : error?.response?.data?.error?.message || 'Не удалось обновить данные. Повторяем подключение…'
     if (error?.response?.status === 401) { me.value = null; socket?.disconnect() }
     throw error
   }).finally(() => { syncPromise = null })

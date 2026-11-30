@@ -30,7 +30,7 @@ def public_snapshot(snapshot, task):
     hidden = {_test_key(test) for test in task_tests(task) if is_hidden(test)}
     tests = snapshot.get("public_tests", [])
     return {
-        **snapshot,
+        **{key: snapshot[key] for key in ('id', 'title', 'statement_md', 'difficulty', 'check_type', 'languages') if key in snapshot},
         "public_tests": [public_test(test) for test in tests
                          if isinstance(test, dict) and not is_hidden(test)
                          and _test_key(test) not in hidden]
