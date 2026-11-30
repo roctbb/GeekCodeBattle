@@ -122,7 +122,7 @@ def refresh_pace(game):
     world = deepcopy(game.world)
     adaptive = world.setdefault('adaptive', {})
     adaptive['seconds_per_unit'] = info['seconds_per_unit']
-    adaptive['battle_seconds_per_unit'] = round(info['seconds_per_unit'] + .65 * adaptive.get('checker_delay_seconds', 0.))
+    adaptive['battle_seconds_per_unit'] = round(info['seconds_per_unit'] + (.65 * adaptive.get('checker_delay_seconds', 0.) if world.get('balance') == 'natural-v2' else 0))
     adaptive['last_solution_time'] = world['time']
     game.world = world
 
@@ -146,5 +146,5 @@ def record_checker_delay(game, battle, submission, now=None):
     world = deepcopy(game.world)
     adaptive = world.setdefault('adaptive', {})
     adaptive['checker_delay_seconds'] = round(median(delays), 3)
-    adaptive['battle_seconds_per_unit'] = round(adaptive.get('seconds_per_unit', 180) + .65 * median(delays))
+    adaptive['battle_seconds_per_unit'] = round(adaptive.get('seconds_per_unit', 180) + (.65 * median(delays) if world.get('balance') == 'natural-v2' else 0))
     game.world = world

@@ -311,3 +311,7 @@ def test_checker_delay_is_private_bounded_and_excludes_pauses(app):
         timing.game_clock = 200
         cooperative_study.record_checker_delay(game, battle, submission, now=now)
         assert game.checker_delays == [120.]
+        game.world = {**game.world, 'balance': 'natural-v1'}
+        timing.game_clock = 0
+        cooperative_study.record_checker_delay(game, battle, submission, now=now)
+        assert game.world['adaptive']['battle_seconds_per_unit'] == 180
