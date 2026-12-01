@@ -282,3 +282,22 @@ it('closes the profile panel when navigating within the same teacher section', a
   await flushPromises()
   expect(wrapper.find('.account-menu-panel').exists()).toBe(false)
 })
+
+
+it('loads cooperative play without waiting for unused duel queue or leaderboard requests', async () => {
+  const me={id:'coop-player',role:'student',name:'Стас'}
+  mocks.get.mockImplementation(async path=>{
+    if(path.endsWith('/queue')||path.endsWith('/leaderboard'))throw Error('unused slow Guard request')
+    return {data:{
+      '/auth/options':{dev_login_enabled:true,geekclass_enabled:false},'/me':me,
+      '/battles':[{id:'colony',title:'Колония',mode:'cooperative',status:'running',fair_mode:true}],
+      '/me/state':{me,battle_id:'colony',room_id:null,match_id:null,last_result:null}
+    }[path]}
+  })
+  const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:{template:'<div />'}}]})
+  await router.push('/')
+  wrapper=mount(App,{global:{plugins:[router],stubs:{CooperativeView:true}}})
+  await flushPromises();await vi.dynamicImportSettled();await flushPromises()
+  expect(wrapper.findComponent({name:'CooperativeView'}).exists()).toBe(true)
+  expect(mocks.get.mock.calls.some(([path])=>path.endsWith('/queue')||path.endsWith('/leaderboard'))).toBe(false)
+})

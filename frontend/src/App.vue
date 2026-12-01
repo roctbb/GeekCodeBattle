@@ -28,7 +28,7 @@
       <section class="card shadow-sm border-0" v-if="isBootstrapping">
         <div class="card-body d-flex align-items-center gap-3 py-4">
           <div class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></div>
-          <span>Загружаем данные...</span>
+          <span role="status">{{ guardProgress || 'Загружаем данные…' }}</span>
         </div>
       </section>
 
@@ -237,6 +237,7 @@ import { resultLabel, verdictLabel } from './labels'
 import { defaultSourceCode } from './solutionTemplates'
 import api from './api'
 import { proveInClassroom, waitForGuardPolicy } from './guardProof'
+import { guardProgress, withGuardProgress } from './composables/useGuardProgress'
 import { io } from 'socket.io-client'
 import { useRoute, useRouter } from 'vue-router'
 import AppTopbar from './components/AppTopbar.vue'
@@ -681,15 +682,15 @@ function subscribeSocket() {
   socket.emit('subscribe', scopes, async reply => {
     if (!reply?.guard_proof) return
     try {
-      const guard = await proveInClassroom(reply.guard_proof)
-      await waitForGuardPolicy(() => new Promise((resolve, reject) => {
+      const guard = await withGuardProgress('lan', () => proveInClassroom(reply.guard_proof))
+      await withGuardProgress('policy', () => waitForGuardPolicy(() => new Promise((resolve, reject) => {
         const timeout = setTimeout(() => reject(Error('Socket subscription timeout')), 12000)
         socket?.emit('subscribe', { ...scopes, guard }, result => {
           clearTimeout(timeout)
           if (result?.error) reject({ response: { data: result } })
           else resolve(result)
         })
-      }))
+      })))
     } catch { /* Protected HTTP refreshes report the actionable network error. */ }
   })
 }
@@ -1197,7 +1198,7 @@ async function surrenderRound() {
 
 async function loadBattleContext() {
   if (!selectedBattleId.value) return
-  const jobs = [loadQueue(), loadLeaderboard()]
+  const jobs = selectedBattle.value?.mode === 'cooperative' && !isTeacher.value ? [] : [loadQueue(), loadLeaderboard()]
   if (isTeacher.value) jobs.push(loadBattleTasks(), loadBattlePackages())
   if (showTeacherConsole.value && (isBattleRoomLogPage.value || (isBattleDetailsPage.value && route.query.view === 'rooms'))) jobs.push(loadBattleLogs())
   if (showTeacherConsole.value && isBattleRoomLogPage.value) jobs.push(loadSelectedBattleRoomLog())
@@ -1237,7 +1238,7 @@ async function syncSnapshot() {
     roomData.task = null
     roomData.mySubmission = null
     isSubmissionChecking.value = false
-    if (data.battle_id) await Promise.all([loadQueue(), loadLeaderboard()])
+    if (data.battle_id && selectedBattle.value?.mode !== 'cooperative') await Promise.all([loadQueue(), loadLeaderboard()])
     else { queue.entries = []; queue.meta = null; leaderboard.participants = [] }
   }
   subscribeSocket()

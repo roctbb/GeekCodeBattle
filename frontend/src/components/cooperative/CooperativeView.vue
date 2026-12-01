@@ -27,7 +27,7 @@
       <section v-else-if="tab==='leaders'" id="coop-panel-leaders" role="tabpanel" aria-labelledby="coop-leaders"><table class="table coop-leaderboard"><thead><tr><th>Участник</th><th>Урон башен</th><th>Решено задач</th></tr></thead><tbody><tr v-for="(row,index) in board" :key="row.user_id" :class="{'coop-me':row.user_id===meId}"><td><span class="coop-rank">{{ index+1 }}</span>{{ row.name }}{{ row.user_id===meId?' · вы':'' }}</td><td>{{ row.damage.toLocaleString('ru-RU') }}</td><td>{{ row.solved }}</td></tr></tbody></table></section>
       <p v-if="teacher && world.recovery_count" class="small text-muted">После простоя сервер сохранил поле и продолжил бой с того же момента.</p><details v-if="teacher && data.adaptation" class="coop-history"><summary>Темп задач · {{ formatTime(data.adaptation.seconds_per_unit) }} / уровень</summary><table class="table"><thead><tr><th>Задача</th><th>Оценка времени</th><th>Принято для оценки</th></tr></thead><tbody><tr v-for="task in data.adaptation.tasks" :key="task.task_id"><td>{{ data.tasks.find(t=>t.id===task.task_id)?.title }}</td><td>{{ formatTime(task.estimated_seconds) }}</td><td>{{ task.samples }} / 3</td></tr></tbody></table></details>
     </template>
-    <section v-else class="coop-lobby"><h2>Ожидаем запуска преподавателем</h2><ul><li v-for="player in data.participants" :key="player.user_id">{{ player.name }}</li></ul></section>
+    <section v-else class="coop-lobby"><h2 role="status">{{ guardProgress || (['running','stopped','finished'].includes(battle.status)?'Загружаем поле…':'Ожидаем запуска преподавателем') }}</h2><ul><li v-for="player in data.participants" :key="player.user_id">{{ player.name }}</li></ul></section>
   </section>
 </template>
 <script setup>
@@ -42,6 +42,7 @@ import CooperativeField from './CooperativeField.vue'
 import { isBuildable, towerStats, columnName, coversRoad } from '../../lib/cooperativeRenderer'
 import { THEME_CONTEXT } from '../../composables/useTheme'
 import { useCooperativeStudy } from '../../composables/useCooperativeStudy'
+import { guardProgress } from '../../composables/useGuardProgress'
 const props=defineProps({battle:{type:Object,required:true},meId:String,teacher:Boolean,liveState:Object,refreshKey:Number,effects:{type:Boolean,default:true}})
 defineEmits(['leave'])
 const theme=inject(THEME_CONTEXT,ref('light')),data=reactive({participants:[],tasks:[],leaderboard:[],world:null,reward:null,can_play:false,can_submit:null}),world=ref(null),tab=ref('game'),taskId=ref(''),towerType=ref('rapid'),cell=reactive({x:0,y:0}),placementOpen=ref(false),selectedTower=ref(null),error=ref(''),busy=ref(false),saved=ref(false),picker=ref(),minimumHeight=ref(0),geometry=ref({width:0,height:0,cell:0}),history=ref([]),checkPanel=ref()
