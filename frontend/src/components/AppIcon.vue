@@ -12,7 +12,7 @@ import {
   faMinus, faPaperPlane, faPause, faPlus, faRotate, faStop,
   faTableColumns, faTrashCan, faUsers, faVolumeHigh, faVolumeXmark, faXmark,
   faPlay, faGear, faSun, faMoon, faDesktop, faUser,
-  faCrosshairs, faBomb,
+  faCrosshairs, faBomb, faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
 
 // The stylesheet is bundled by main.js; no runtime styles or remote assets.
@@ -53,6 +53,7 @@ const icons = {
   user: faUser,
   crosshair: faCrosshairs,
   bomb: faBomb,
+  warning: faTriangleExclamation,
 }
 
 defineProps({ name: { type: String, required: true } })

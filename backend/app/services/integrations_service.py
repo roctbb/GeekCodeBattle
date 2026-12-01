@@ -8,7 +8,7 @@ import redis
 from flask import current_app
 
 from ..extensions import db
-from ..models import CodeRun, Submission, MatchParticipant, Match, Room, QueueEntry, Battle
+from ..models import CodeRun, Submission, MatchParticipant, Match, Room, QueueEntry, Battle, User
 from ..utils import as_uuid
 from .scoring_service import try_finalize_after_submission, award_instant_winner_points
 from .matchmaker_service import run_matchmaking
@@ -181,9 +181,15 @@ def apply_checker_result(payload):
     if battle and battle.mode == 'cooperative':
         from .cooperative_service import reward_acceptance, game_for, publish
         from ..extensions import socketio
-        reward_acceptance(submission, match)
+        reward = reward_acceptance(submission, match)
         db.session.commit()
-        socketio.emit('cooperative_updated', {'battle_id': str(battle.id)}, room=f'battle:{battle.id}')
+        event = {'battle_id': str(battle.id)}
+        if reward:
+            student = db.session.get(User, submission.student_id)
+            event['solution'] = {'id': str(reward.id), 'user_id': str(submission.student_id),
+                                 'name': student.name, 'task_id': str(match.task_id),
+                                 'title': (match.task_snapshot or {}).get('title', ''), 'level': reward.level}
+        socketio.emit('cooperative_updated', event, room=f'battle:{battle.id}')
         game = game_for(battle.id)
         if game:
             publish(battle.id, game.world)

@@ -26,7 +26,7 @@
           @click="tab = item.id" @keydown="navigateTabs($event, item.id)">{{ item.label }}</button>
       </nav>
       <div :id="`battle-panel-${tab}`" role="tabpanel" :aria-labelledby="`battle-tab-${tab}`" class="staff-tab-panel">
-        <CooperativeView v-if="['game','leaders'].includes(tab) && selectedBattle.mode==='cooperative'" :key="selectedBattle.id" :view="tab" :battle="selectedBattle" :me-id="meId" :effects="effects" teacher :live-state="cooperativeLiveState" :refresh-key="cooperativeRefreshKey" />
+        <CooperativeView v-if="['game','leaders'].includes(tab) && selectedBattle.mode==='cooperative'" :key="selectedBattle.id" :view="tab" :battle="selectedBattle" :me-id="meId" :effects="effects" teacher @open-student="$emit('open-student', $event)" :live-state="cooperativeLiveState" :refresh-key="cooperativeRefreshKey" />
         <template v-else-if="tab === 'overview'">
           <div v-if="needsSetup && ['draft','lobby_open','stopped'].includes(status)" class="battle-preparation">
             <div><h2 class="h6 mb-1">Подготовка к старту</h2><p class="text-muted small mb-0">Укажите код входа и подключите задачи.</p></div>
@@ -53,7 +53,7 @@
             </table>
           </div>
           <p v-else class="empty-state">{{ memberQuery ? 'Участник не найден.' : 'Ученики появятся здесь после входа по коду.' }}</p>
-          <div v-if="members.length" class="staff-table-footer"><small class="text-muted">{{ visibleMembers.length > 12 ? `Показаны 12 из ${visibleMembers.length}` : 'Состояние обновляется автоматически' }}</small><button class="text-action" @click="tab = 'students'">Полная статистика<AppIcon name="arrow-right" /></button></div>
+          <div v-if="members.length" class="staff-table-footer"><small class="text-muted">{{ visibleMembers.length > 12 ? `Показаны 12 из ${visibleMembers.length}` : 'Состояние обновляется автоматически' }}</small><button class="text-action" @click="tab = cooperative ? 'leaders' : 'students'">{{ cooperative ? 'Лидерборд' : 'Полная статистика' }}<AppIcon name="arrow-right" /></button></div>
         </template>
 
         <TeacherBattleStatistics v-else-if="tab === 'students'" :battle-id="selectedBattle.id" :refresh-key="refreshKey" @open-student="$emit('open-student', $event)" />
@@ -120,8 +120,8 @@ const props = defineProps({
   leaderboardParticipants: { type: Array, default: () => [] }, battleLogs: { type: Array, default: () => [] }, canDelete: Boolean,
 })
 const emit = defineEmits(['update:section', 'invite-saved', 'guard-saved', 'updated', 'open-student', 'back', 'open-lobby', 'start', 'stop', 'finish', 'delete-battle', 'add-package', 'remove-package', 'open-room-log', 'open-packages'])
-const sections = computed(()=>[{ id:'overview', label:'Обзор' }, ...(props.selectedBattle?.mode==='cooperative'?[{id:'game',label:'Общее поле'},{id:'leaders',label:'Лидерборд'}]:[]),{ id:'students', label:'Ученики' }, ...(props.selectedBattle?.mode==='cooperative'?[]:[{ id:'rooms', label:'Комнаты' }]), { id:'settings', label:'Настройки' }])
-const tab = computed({ get: () => sections.value.some(s => s.id === props.section) ? props.section : 'overview', set: value => emit('update:section', value) })
+const sections = computed(()=>[{ id:'overview', label:'Обзор' }, ...(props.selectedBattle?.mode==='cooperative'?[{id:'game',label:'Общее поле'},{id:'leaders',label:'Лидерборд'}]:[{ id:'students', label:'Ученики' }, { id:'rooms', label:'Комнаты' }]), { id:'settings', label:'Настройки' }])
+const tab = computed({ get: () => props.selectedBattle?.mode==='cooperative' && props.section==='students' ? 'leaders' : sections.value.some(s => s.id === props.section) ? props.section : 'overview', set: value => emit('update:section', value) })
 const status = computed(() => props.selectedBattle?.status || 'draft')
 const cooperative = computed(() => props.selectedBattle?.mode === 'cooperative')
 const needsSetup = computed(() => !props.selectedBattle?.invite_code || !props.battleTasks.length)

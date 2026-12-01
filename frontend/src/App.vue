@@ -198,6 +198,8 @@
       </template>
     </main>
 
+    <CooperativeNotifications :items="cooperativeNotices" :me-id="me?.id" @dismiss="dismissCooperativeNotice" />
+
     <section
       class="toast-msg"
       :class="`toast-${toast.kind}`"
@@ -248,6 +250,7 @@ const { preference: themePreference, resolved: resolvedTheme } = useTheme()
 provide(THEME_CONTEXT, resolvedTheme)
 import LoginCard from './components/LoginCard.vue'
 import BattleEvent from './components/BattleEvent.vue'
+import CooperativeNotifications from './components/cooperative/CooperativeNotifications.vue'
 import { useBattleEvents } from './composables/useBattleEvents'
 const TeacherBattleListView = defineAsyncComponent(() => import('./components/teacher/TeacherBattleListView.vue'))
 const TeacherBattleDetailsView = defineAsyncComponent(() => import('./components/teacher/TeacherBattleDetailsView.vue'))
@@ -267,11 +270,15 @@ const me = ref(null)
 const reportVersion = ref(0)
 const cooperativeLiveState = ref(null)
 const cooperativeRefreshKey = ref(0)
+const cooperativeNotices = ref([])
+const seenCooperativeSolutions = new Set()
+function dismissCooperativeNotice(id) { cooperativeNotices.value = cooperativeNotices.value.filter(item => item.id !== id) }
 const isPersonalResults = computed(() => route.path.startsWith('/results'))
 const isStudentReportPage = computed(() => route.name === 'battle-student-results')
 const battles = ref([])
 const selectedBattleId = ref(null)
 const studentJoinedBattleId = ref(null)
+watch([selectedBattleId, studentJoinedBattleId], () => { cooperativeNotices.value = []; seenCooperativeSolutions.clear() })
 const selectedBattle = computed(() => battles.value.find((b) => b.id === selectedBattleId.value) || null)
 const queue = reactive({ entries: [], meta: null })
 const leaderboard = reactive({ participants: [] })
@@ -612,7 +619,14 @@ function setupSocket() {
     if (payload?.battle_id === selectedBattleId.value) cooperativeLiveState.value = payload
   })
   socket.on('cooperative_updated', payload => {
-    if (payload?.battle_id === selectedBattleId.value) cooperativeRefreshKey.value++
+    if (payload?.battle_id === selectedBattleId.value) {
+      cooperativeRefreshKey.value++
+      const item = payload.solution
+      if (item?.id && !seenCooperativeSolutions.has(item.id)) {
+        seenCooperativeSolutions.add(item.id)
+        cooperativeNotices.value = [...cooperativeNotices.value, item].slice(-50)
+      }
+    }
   })
   socket.on('execution_progress', payload => {
     if(payload?.practice)return

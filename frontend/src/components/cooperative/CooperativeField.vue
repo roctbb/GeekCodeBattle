@@ -19,7 +19,8 @@ function render(){
   if(!renderer||!props.world)return
   const offset=props.paused||document.hidden||motion.matches||props.world.phase!=='wave'?0:Math.min(.35,Math.max(0,(performance.now()-received)/1000))
   renderer.draw(props.world,{theme:theme.value,players:props.players,meId:props.meId,ghost:props.ghost,selected:props.selected,offset,paused:props.paused,ambientTime:performance.now()/1000,effects:props.effects&&!motion.matches})
-  if(props.ghost){const p=renderer.point(props.ghost.x,props.ghost.y);selectedPoint.x=p[0];selectedPoint.y=p[1]}
+  const anchor=props.ghost||props.world.towers.find(t=>t.id===props.selected)
+  if(anchor){const p=renderer.point(anchor.x,anchor.y);selectedPoint.x=p[0];selectedPoint.y=p[1]}
 }
 function loop(){frame=0;if(!document.hidden){render();if(!motion.matches&&props.world&&((!props.paused&&props.world.phase==='wave')||props.effects))frame=requestAnimationFrame(loop)}}
 function start(){if(!frame&&!document.hidden)frame=requestAnimationFrame(loop)}

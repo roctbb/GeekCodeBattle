@@ -6,6 +6,13 @@ import pytest
 from test_flow import login_dev
 
 
+def build_cell(world, kind='rapid', near=(3, 3)):
+    from app.services import cooperative_engine as engine
+    cells = ((x, y) for y in range(world['rows']) for x in range(world['cols'])
+             if engine.buildable(world, x, y) and engine.covers_road(world, kind, 1, x, y))
+    return min(cells, key=lambda p: (p[0]-near[0])**2 + (p[1]-near[1])**2)
+
+
 def setup_game(app, count=2):
     teacher = app.test_client()
     login_dev(teacher, 'coop-teacher', 'Teacher', 'teacher')
@@ -78,16 +85,20 @@ def test_permanent_atomic_placement_and_ownership(app):
     teacher, bid, tasks, students = setup_game(app)
     first, second = students[0][0], students[1][0]
     accept(app, first, bid, tasks[0])
-    reward = first.get(f'/api/v1/battles/{bid}/cooperative').json['reward']
-    body = {'reward_id': reward['id'], 'type': 'sniper', 'x': 3, 'y': 2}
+    state = first.get(f'/api/v1/battles/{bid}/cooperative').json
+    reward = state['reward']
+    x, y = build_cell(state['world'], 'sniper')
+    body = {'reward_id': reward['id'], 'type': 'sniper', 'x': x, 'y': y}
     route = f'/api/v1/battles/{bid}/cooperative/towers'
     assert second.post(route, json=body).status_code == 403
-    assert first.post(route, json={**body, 'x': 3, 'y': 1}).status_code == 409
-    assert first.post(route, json={**body, 'x': 10, 'y': 6}).status_code == 409
+    road_x, road_y = state['world']['paths'][0][3]
+    assert first.post(route, json={**body, 'x': road_x, 'y': road_y}).status_code == 409
+    base_x, base_y = state['world']['base_cells'][0]
+    assert first.post(route, json={**body, 'x': base_x, 'y': base_y}).status_code == 409
     assert first.post(route, json={**body, 'x': True}).status_code == 409
     assert first.post(route, json=body).status_code == 200
     assert first.post(route, json=body).status_code == 200
-    assert first.post(route, json={**body, 'x': 4}).status_code == 409
+    assert first.post(route, json={**body, 'x': x+1}).status_code == 409
     accept(app, second, bid, tasks[0])
     reward2 = second.get(f'/api/v1/battles/{bid}/cooperative').json['reward']
     assert second.post(route, json={**body, 'reward_id': reward2['id']}).status_code == 409
@@ -271,7 +282,7 @@ def test_engine_actual_damage_breaks_and_shared_defeat(app):
     defeat = new_world(6, 300)
     start_wave(defeat)
     defeat['base_hp'] = 3
-    defeat['enemies'] = [{'id': 100, 'lane': 0, 'distance': 24.99, 'x': 10., 'y': 6., 'angle': 0.,
+    defeat['enemies'] = [{'id': 100, 'lane': 0, 'distance': len(defeat['paths'][0])-1.01, 'x': 10., 'y': 6., 'angle': 0.,
         'hp': 5, 'max_hp': 5, 'speed': 1., 'kind': 'crawler', 'hit_at': -10}]
     advance(defeat, 1)
     assert defeat['phase'] == 'lost' and defeat['base_hp'] == 0
@@ -366,7 +377,7 @@ def test_placement_settles_combat_and_outage_freezes_it(app, monkeypatch):
         monkeypatch.setattr(service, 'datetime', Clock)
         user = db.session.get(User, UUID(students[0][1]['id']))
         reward = service.pending_reward(bid, user.id)
-        game = service.place(db.session.get(Battle, UUID(bid)), user, reward.id, 'sniper', 3, 2)
+        game = service.place(db.session.get(Battle, UUID(bid)), user, reward.id, 'sniper', *build_cell(world, 'sniper'))
         assert game.world['time'] == initial_time + 5
         assert game.world['towers'][0]['damage'] == 0
         assert game.world['towers'][0]['ready_at'] == initial_time + 5
@@ -445,7 +456,7 @@ def test_late_acceptance_is_explicit_and_never_counts_as_an_earned_tower(app):
     assert history[0]['verdict'] == 'accepted' and history[0]['accepted_after_cooperative_finish']
 
 
-def test_extend_cannot_revive_a_finished_world_before_tick(app):
+def test_extend_settles_a_winning_tick_and_reopens_paused(app):
     from datetime import datetime, timezone, timedelta
     from app.extensions import db
     from app.models import Battle, CooperativeGame
@@ -457,10 +468,12 @@ def test_extend_cannot_revive_a_finished_world_before_tick(app):
         game.world = world
         game.last_tick_at = datetime.now(timezone.utc)-timedelta(seconds=2)
         db.session.commit()
-    assert teacher.post(f'/api/v1/battles/{bid}/cooperative/extend', json={'seconds': 300}).status_code == 409
+    result = teacher.post(f'/api/v1/battles/{bid}/cooperative/extend', json={'seconds': 300})
+    assert result.status_code == 200
+    assert result.json['world']['ends_at'] - result.json['world']['time'] == 300
     with app.app_context():
-        assert db.session.get(Battle, UUID(bid)).status == 'finished'
-        assert db.session.get(CooperativeGame, UUID(bid)).world['phase'] == 'won'
+        assert db.session.get(Battle, UUID(bid)).status == 'stopped'
+        assert db.session.get(CooperativeGame, UUID(bid)).world['phase'] == 'intermission'
 
 
 def test_guard_binding_is_released_when_another_lobby_blocks_admission(app, monkeypatch):
@@ -502,8 +515,10 @@ def test_teacher_can_heal_and_revive_defeat_without_resetting_progress(app):
     client = students[0][0]
     route = f'/api/v1/battles/{bid}/cooperative'
     accept(app, client, bid, tasks[0])
-    reward = client.get(route).json['reward']
-    client.post(route+'/towers', json={'reward_id': reward['id'], 'type': 'rapid', 'x': 6, 'y': 2})
+    state = client.get(route).json
+    reward = state['reward']
+    x, y = build_cell(state['world'])
+    assert client.post(route+'/towers', json={'reward_id': reward['id'], 'type': 'rapid', 'x': x, 'y': y}).status_code == 200
     assert client.post(route+'/base/restore').status_code == 403
     with app.app_context():
         game = db.session.get(CooperativeGame, UUID(bid))
@@ -616,7 +631,8 @@ def test_same_solver_cannot_trigger_two_student_preparation_and_solo_can(app):
     accept(app, client, bid, tasks[0])
     route = f'/api/v1/battles/{bid}/cooperative'
     state = client.get(route).json
-    client.post(route+'/towers', json={'reward_id': state['reward']['id'], 'type': 'rapid', 'x': 6, 'y': 2})
+    x, y = build_cell(state['world'])
+    assert client.post(route+'/towers', json={'reward_id': state['reward']['id'], 'type': 'rapid', 'x': x, 'y': y}).status_code == 200
     accept(app, client, bid, tasks[1])
     assert client.get(route).json['world']['phase'] == 'preparing'
     # The engine uses one accepted player when the match starts with one participant.
@@ -642,7 +658,8 @@ def test_student_can_finish_after_defeat_with_report_and_no_game_reward(app):
         db.session.commit()
     state = client.get(route).json
     assert state['can_submit'] and not state['can_play']
-    assert client.post(route+'/towers', json={'reward_id': state['reward']['id'], 'type': 'rapid', 'x': 6, 'y': 2}).status_code == 409
+    x, y = build_cell(state['world'])
+    assert client.post(route+'/towers', json={'reward_id': state['reward']['id'], 'type': 'rapid', 'x': x, 'y': y}).status_code == 409
     accept(app, client, bid, tasks[1])
     state = client.get(route).json
     task = next(t for t in state['tasks'] if t['id'] == tasks[1])
@@ -781,7 +798,8 @@ def test_towers_can_kill_blocked_monsters_without_barricade_damage_scoring():
     enemy = dict(id=100, lane=0, distance=barrier['distance']-.7, speed=1., kind='crawler', hp=40,
                  max_hp=40, x=0., y=0., angle=0., hit_at=-10)
     world['enemies'] = [enemy]
-    world['towers'] = [dict(id='tower', owner_id='u', x=6, y=2, type='rapid', level=1, damage=0, ready_at=0)]
+    x, y = build_cell(world, near=world['paths'][0][barrier['distance']])
+    world['towers'] = [dict(id='tower', owner_id='u', x=x, y=y, type='rapid', level=1, damage=0, ready_at=0)]
     engine.advance(world, 8)
     assert not world['enemies'] and world['base_hp'] == 100
     assert world['towers'][0]['damage'] == 40

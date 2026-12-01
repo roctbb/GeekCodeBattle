@@ -32,7 +32,7 @@ def expand(points):
 def game_map(task_count=0, players=6):
     # Reserve the complete catalog for the starting team, with spare capacity
     # for late arrivals to a small lobby. The map stays fixed after start.
-    cols, rows = 22, 14
+    cols, rows = 34, 22
     while True:
         def xy(x, y):
             return [round(x * (cols - 1) / 21), round(y * (rows - 1) / 13)]
@@ -60,7 +60,10 @@ def new_world(players, duration, task_count=0):
     return {
         'version': 2, 'balance': 'natural-v2', 'opening': OPENING,
         'preparation_seconds': COUNTDOWN, 'wave_pause_seconds': 60,
-        'difficulty_percent': 100,
+        'difficulty_percent': 100, 'enemy_speed_percent': 100, 'wave_limit': 0,
+        'opening_speeds': [.45, .55, .65, .75, .8],
+        'tower_combat': {'from_wave': 6, 'every': 6, 'range': 1.8, 'damage': 8,
+                         'interval': 2., 'health': [150, 250, 350]},
         'preparation_required': min(2, max(1, players)), 'ready_players': 0,
         'next_wave_lanes': [0], 'tower_types': deepcopy(TYPES),
         'revision': 0, 'time': 0., 'phase': 'preparing', 'wave': 0,
@@ -78,6 +81,14 @@ def tower_stats(kind, level, world=None):
     base = (world.get('tower_types', legacy) if world is not None else TYPES)[kind]
     return {'damage': round(base['damage'] * (1 + (level - 1) * .7)),
             'speed': base['speed'], 'range': base['range'] + (level - 1) * .28}
+
+
+def prepare_tower(world, tower):
+    if world.get('tower_combat'):
+        health = world['tower_combat']['health'][tower['level'] - 1]
+        tower.setdefault('hp', health)
+        tower.setdefault('max_hp', health)
+    return tower
 
 
 def buildable(world, x, y):
@@ -102,6 +113,9 @@ def begin_countdown(world, ready_players=1):
 
 def start_wave(world):
     if world['phase'] in FINAL_PHASES:
+        return
+    if wave_limit_reached(world):
+        world['phase'] = 'won'
         return
     if world['started_at'] is None:
         world['started_at'] = world['time']
@@ -164,6 +178,12 @@ def spawn(world):
             'hit_at': -10}
     if plan:
         unit['speed'] = plan[n]['speed']
+    unit['base_speed'] = unit['speed']
+    unit['speed'] *= world.get('enemy_speed_percent', 100) / 100
+    combat = world.get('tower_combat')
+    if combat and world['wave'] >= combat['from_wave'] and n % combat['every'] == 3:
+        unit.update(attacks_towers=True, attack_range=combat['range'],
+                    attack_damage=combat['damage'], attack_interval=combat['interval'])
     unit['x'], unit['y'], unit['angle'] = position(world, unit)
     world['enemies'].append(unit)
     world['spawned'] += 1
@@ -207,11 +227,24 @@ def intermission_deadline(world):
     return deadline
 
 
+def wave_limit_reached(world):
+    return bool(world.get('wave_limit') and world['wave'] >= world['wave_limit'])
+
+
+def set_enemy_speed(world, percent):
+    previous = world.get('enemy_speed_percent', 100) / 100
+    for enemy in world['enemies']:
+        enemy.setdefault('base_speed', enemy['speed'] / previous)
+        enemy['speed'] = enemy['base_speed'] * percent / 100
+    world['enemy_speed_percent'] = percent
+
+
 def step(world, dt):
     world['time'] = round(world['time'] + dt, 6)
     now = world['time']
     world['effects'] = [e for e in world['effects'] if now - e['at'] < .6]
-    if world['phase'] == 'intermission' and world['ends_at'] is not None and now >= world['ends_at']:
+    if world['phase'] == 'intermission' and (wave_limit_reached(world)
+            or world['ends_at'] is not None and now >= world['ends_at']):
         world['phase'] = 'won'
         return
     if world['phase'] in {'countdown', 'intermission'} and now >= world['next_wave_at']:
@@ -223,11 +256,31 @@ def step(world, dt):
         return
     while world['spawned'] < world['quota'] and now >= world['spawn_at']:
         spawn(world)
+    for tower in world['towers']:
+        prepare_tower(world, tower)
     barriers = sorted(world.get('barriers', []), key=lambda b: b['distance'])
     for enemy in world['enemies']:
         if enemy['hp'] <= 0:
             continue
         enemy['blocked'] = False
+        enemy.pop('attacking_tower', None)
+        if enemy.get('attacks_towers'):
+            targets = [t for t in world['towers'] if t.get('hp', 0) > 0
+                       and hypot(t['x'] - enemy['x'], t['y'] - enemy['y']) <= enemy['attack_range']]
+            if targets:
+                target = min(targets, key=lambda t: hypot(t['x'] - enemy['x'], t['y'] - enemy['y']))
+                enemy['blocked'] = True
+                enemy['attacking_tower'] = target['id']
+                enemy['angle'] = atan2(target['y'] - enemy['y'], target['x'] - enemy['x'])
+                if now >= enemy.get('tower_attack_ready_at', 0):
+                    target['hp'] = max(0, target['hp'] - enemy['attack_damage'])
+                    target['hit_at'] = now
+                    enemy['tower_attack_ready_at'] = now + enemy['attack_interval']
+                    effect(world, 'enemy-shot', target['x'], target['y'], from_x=enemy['x'], from_y=enemy['y'])
+                    if not target['hp']:
+                        target['destroyed_at'] = now
+                        effect(world, 'blast', target['x'], target['y'])
+                continue
         distance = enemy['distance'] + enemy['speed'] * dt
         barrier = next((b for b in barriers
                         if b['lane'] == enemy['lane'] and b['hp'] > 0 and b['distance'] >= enemy['distance']), None)
@@ -250,6 +303,8 @@ def step(world, dt):
         world['phase'] = 'lost'
         return
     for tower in world['towers']:
+        if tower.get('hp', 1) <= 0:
+            continue
         ability = tower_stats(tower['type'], tower['level'], world)
         targets = [e for e in world['enemies'] if e['hp'] > 0 and hypot(e['x'] - tower['x'], e['y'] - tower['y']) <= ability['range']]
         if targets:
@@ -286,7 +341,7 @@ def step(world, dt):
     world['enemies'] = [e for e in world['enemies'] if e['hp'] > 0]
     if world['spawned'] == world['quota'] and not world['enemies']:
         world['projectiles'] = []
-        if now >= world['ends_at']:
+        if now >= world['ends_at'] or wave_limit_reached(world):
             world['phase'] = 'won'
         else:
             world['phase'] = 'intermission'

@@ -29,7 +29,8 @@ def opening_wave_plan(world):
     lanes = wave_lanes(world, number)
     world['wave_style'] = 'normal'
     world['wave_spawn_interval'] = 2.5
-    world['wave_units'] = [{'kind': 'crawler', 'speed': .8, 'lane': lanes[n % len(lanes)]} for n in range(count)]
+    speed = world.get('opening_speeds', [.8] * 5)[number - 1]
+    world['wave_units'] = [{'kind': 'crawler', 'speed': speed, 'lane': lanes[n % len(lanes)]} for n in range(count)]
     world.setdefault('adaptive', {})['wave_budget'] = budget
     return health
 

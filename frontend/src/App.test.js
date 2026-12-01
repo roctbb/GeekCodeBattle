@@ -345,3 +345,27 @@ it('keeps in-memory edits and an empty draft across refreshes when storage is fu
     }
   } finally { storage.mockRestore() }
 })
+
+it('shows cooperative solution notifications once and queues simultaneous results for the current battle',async()=>{
+  const me={id:'notice-me',role:'student',name:'Игрок'}
+  mocks.get.mockImplementation(async path=>({data:{
+    '/auth/options':{dev_login_enabled:true},'/me':me,'/battles':[{id:'colony',title:'Колония',mode:'cooperative',status:'running'}],
+    '/me/state':{me,battle_id:'colony',room_id:null,match_id:null,last_result:null}
+  }[path]}))
+  const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:{template:'<div />'}}]})
+  await router.push('/')
+  wrapper=mount(App,{global:{plugins:[router],stubs:{CooperativeView:true}}})
+  await flushPromises();await vi.dynamicImportSettled();await flushPromises()
+  const event=i=>({battle_id:'colony',solution:{id:String(i),name:'Анна',user_id:i===1?me.id:'other',title:'Задача '+i}})
+  for(let i=0;i<4;i++)mocks.handlers.cooperative_updated(event(i))
+  mocks.handlers.cooperative_updated(event(0))
+  mocks.handlers.cooperative_updated({...event(5),battle_id:'another-battle'})
+  await flushPromises()
+  expect(wrapper.findAll('.coop-notification')).toHaveLength(3)
+  expect(wrapper.text()).toContain('Вы решили задачу')
+  expect(wrapper.text()).toContain('Анна — задача решена')
+  expect(wrapper.text()).not.toContain('Задача 5')
+  await wrapper.findAll('[aria-label="Закрыть уведомление"]')[0].trigger('click')
+  expect(wrapper.text()).toContain('Задача 3')
+  expect(wrapper.findAll('.coop-notification')).toHaveLength(3)
+})

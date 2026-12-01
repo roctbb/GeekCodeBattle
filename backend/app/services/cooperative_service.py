@@ -5,7 +5,8 @@ from types import SimpleNamespace
 
 from ..extensions import db, socketio
 from ..models import (Battle, BattleMember, CooperativeGame, CooperativeReward, Room, Match,
-                      MatchParticipant, Submission, QueueEntry, User)
+                      MatchParticipant, Submission, QueueEntry, User, Task, TaskPackage,
+                      TaskPackageTask, BattleTask, BattleTaskPackage)
 from ..utils import as_uuid
 from . import cooperative_engine as engine
 from . import cooperative_study as study
@@ -30,9 +31,55 @@ def task_for(match):
         check_type=data.get('check_type', 'tests'), config_json=deepcopy(data.get('config', {})))
 
 
+def task_snapshot(task):
+    from .test_visibility import task_tests, is_hidden, public_test
+    return {'id': str(task.id), 'title': task.title, 'statement_md': task.statement_md,
+            'difficulty': task.difficulty, 'check_type': task.check_type,
+            'languages': deepcopy(task.languages), 'starter_code': deepcopy(task.starter_code or {}),
+            'public_tests': [public_test(test) for test in task_tests(task) if isinstance(test, dict) and not is_hidden(test)],
+            'config': deepcopy(task.config_json)}
+
+
+def prepare_package(game, package_id):
+    """Validate an append without changing the existing catalog or fixed terrain."""
+    package = db.session.get(TaskPackage, package_id)
+    if not package:
+        raise LookupError('Пакет не найден.')
+    matches = Match.query.filter_by(room_id=game.room_id).all()
+    issued = {match.task_id for match in matches}
+    tasks = (Task.query.join(TaskPackageTask, TaskPackageTask.task_id == Task.id)
+             .filter(TaskPackageTask.package_id == package.id, Task.is_active.is_(True))
+             .order_by(Task.created_at, Task.id).all())
+    tasks = [task for task in tasks if task.id not in issued]
+    if not tasks:
+        raise ValueError('В пакете нет новых активных задач.')
+    members = {uid for (uid,) in db.session.query(MatchParticipant.student_id).join(Match).filter(
+        Match.room_id == game.room_id).distinct()}
+    members.update(row.user_id for row in QueueEntry.query.filter_by(battle_id=game.battle_id))
+    world = game.world
+    capacity = sum(engine.buildable(world, x, y) for y in range(world['rows']) for x in range(world['cols'])) + len(world['towers'])
+    if max(6, world['players_at_start'], len(members)) * (len(issued) + len(tasks)) > capacity:
+        raise ValueError('На карте недостаточно мест для башен. Выберите пакет поменьше.')
+    return package, [(task, task_snapshot(task)) for task in tasks], members
+
+
+def append_package(game, prepared):
+    package, tasks, members = prepared
+    if not db.session.get(BattleTaskPackage, (game.battle_id, package.id)):
+        db.session.add(BattleTaskPackage(battle_id=game.battle_id, package_id=package.id))
+    for task, snapshot in tasks:
+        if not db.session.get(BattleTask, (game.battle_id, task.id)):
+            db.session.add(BattleTask(battle_id=game.battle_id, task_id=task.id))
+        match = Match(room_id=game.room_id, task_id=task.id, task_snapshot=snapshot)
+        db.session.add(match)
+        db.session.flush()
+        for uid in members:
+            db.session.add(MatchParticipant(match_id=match.id, student_id=uid))
+    return len(tasks)
+
+
 def start(battle):
     from .battles_service import list_battle_tasks
-    from .test_visibility import task_tests, is_hidden, public_test
     now = datetime.now(timezone.utc)
     game = game_for(battle.id, lock=True)
     if game:
@@ -52,13 +99,7 @@ def start(battle):
             world=engine.new_world(len(entries), battle.duration_seconds, len(tasks)), last_tick_at=now)
         db.session.add(game)
         for task in tasks:
-            match = Match(room_id=room.id, task_id=task.id, task_snapshot={
-                'id': str(task.id), 'title': task.title, 'statement_md': task.statement_md,
-                'difficulty': task.difficulty, 'check_type': task.check_type,
-                'languages': task.languages,
-                'starter_code': deepcopy(task.starter_code or {}),
-                'public_tests': [public_test(test) for test in task_tests(task) if isinstance(test, dict) and not is_hidden(test)],
-                'config': deepcopy(task.config_json)})
+            match = Match(room_id=room.id, task_id=task.id, task_snapshot=task_snapshot(task))
             db.session.add(match)
             db.session.flush()
             for entry in entries:
@@ -119,6 +160,19 @@ def finish_if_needed(battle, game):
             participant.result_type = result
             participant.place = ranks.get(str(participant.student_id))
     return True
+
+
+def reopen(battle, game):
+    """Prepare a finished field for an explicit teacher-controlled resume."""
+    battle.status, battle.finished_at = 'stopped', None
+    battle.stopped_at = datetime.now(timezone.utc)
+    game.last_tick_at = battle.stopped_at
+    room = db.session.get(Room, game.room_id)
+    room.status, room.finished_at = 'paused', None
+    for match in Match.query.filter_by(room_id=game.room_id).all():
+        match.finished_at, match.finished_by = None, None
+        for participant in MatchParticipant.query.filter_by(match_id=match.id).all():
+            participant.result_type, participant.place = None, None
 
 
 def publish(battle_id, world):
@@ -249,8 +303,9 @@ def reward_acceptance(submission, match):
     exists = CooperativeReward.query.filter_by(battle_id=game.battle_id, student_id=submission.student_id, task_id=match.task_id).first()
     if exists:
         return
-    db.session.add(CooperativeReward(battle_id=game.battle_id, student_id=submission.student_id,
-        task_id=match.task_id, level=engine.LEVELS.get(task_for(match).difficulty, 1)))
+    reward = CooperativeReward(battle_id=game.battle_id, student_id=submission.student_id,
+        task_id=match.task_id, level=engine.LEVELS.get(task_for(match).difficulty, 1))
+    db.session.add(reward)
     study.refresh_pace(game)
     study.record_checker_delay(game, battle, submission)
     world = deepcopy(game.world)
@@ -258,6 +313,8 @@ def reward_acceptance(submission, match):
     engine.begin_countdown(world, ready)
     world['revision'] += 1
     game.world = world
+    db.session.flush()
+    return reward
 
 
 def pending_reward(battle_id, user_id):
@@ -345,8 +402,8 @@ def place(battle, user, reward_id, kind, x, y):
         raise ValueError('Выберите свободную клетку вне дорог и колонии.')
     reward.tower_type, reward.x, reward.y, reward.placed_at = kind, x, y, datetime.now(timezone.utc)
     world = deepcopy(game.world)
-    world['towers'].append({'id': str(reward.id), 'owner_id': str(user.id), 'x': x, 'y': y,
-        'type': kind, 'level': reward.level, 'damage': 0, 'angle': -.35, 'fired_at': -10, 'ready_at': world['time']})
+    world['towers'].append(engine.prepare_tower(world, {'id': str(reward.id), 'owner_id': str(user.id), 'x': x, 'y': y,
+        'type': kind, 'level': reward.level, 'damage': 0, 'angle': -.35, 'fired_at': -10, 'ready_at': world['time']}))
     world['revision'] += 1
     game.world = world
     db.session.commit()

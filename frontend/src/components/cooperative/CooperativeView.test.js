@@ -175,3 +175,97 @@ it('seeds each task and language from its starter and preserves an explicitly em
   await wrapper.setProps({refreshKey:3});await flushPromises()
   expect(wrapper.get('textarea').element.value).toBe('')
 })
+
+it('lets the teacher change live enemy speed and wave limit and opens pupils from the leaderboard',async()=>{
+  snapshot.world.wave=4;snapshot.world.phase='wave';snapshot.world.started_at=0;snapshot.world.wave_limit=10;snapshot.world.enemy_speed_percent=100
+  api.post.mockImplementation(async(url,body)=>{
+    if('speed_percent' in body)snapshot.world.enemy_speed_percent=body.speed_percent
+    if('wave_limit' in body)snapshot.world.wave_limit=body.wave_limit
+    snapshot.world.revision++
+    return {data:structuredClone(snapshot)}
+  })
+  await open({teacher:true})
+  expect(wrapper.get('.coop-wave').text()).toContain('Волна 4 / 10')
+  await wrapper.get('[aria-label="Скорость движения монстров в процентах"]').setValue('50');await flushPromises()
+  expect(api.post).toHaveBeenLastCalledWith('/battles/b/cooperative/waves/settings',{speed_percent:50})
+  const limit=wrapper.get('input[type="range"][aria-label="Лимит волн"]')
+  await limit.setValue('1');await flushPromises()
+  expect(api.post).toHaveBeenLastCalledWith('/battles/b/cooperative/waves/settings',{wave_limit:4})
+  await limit.setValue('3');await flushPromises()
+  expect(api.post).toHaveBeenLastCalledWith('/battles/b/cooperative/waves/settings',{wave_limit:6})
+  expect(limit.attributes('aria-valuetext')).toBe('6')
+  await limit.setValue('0');await flushPromises()
+  expect(api.post).toHaveBeenLastCalledWith('/battles/b/cooperative/waves/settings',{wave_limit:0})
+  expect(limit.attributes('aria-valuetext')).toBe('По времени матча')
+  await wrapper.setProps({view:'leaders'});await flushPromises()
+  const link=wrapper.get('a.coop-student-link')
+  expect(link.attributes('href')).toBe('/battles/b/students/u')
+  await link.trigger('click')
+  expect(wrapper.emitted('open-student')).toEqual([[{studentId:'u'}]])
+})
+
+it('offers extension after a victory and restores control values after a rejected request',async()=>{
+  snapshot.status='finished';snapshot.world.phase='won';snapshot.world.wave=3;snapshot.world.wave_limit=3;snapshot.world.started_at=0
+  api.post.mockImplementation(async()=>{
+    snapshot.status='stopped';snapshot.world.phase='intermission';snapshot.world.wave_limit=0;snapshot.world.revision++
+    return {data:structuredClone(snapshot)}
+  })
+  await open({teacher:true})
+  await wrapper.findAll('button').find(b=>b.text()==='Продлить на 5 минут').trigger('click');await flushPromises()
+  expect(api.post).toHaveBeenLastCalledWith('/battles/b/cooperative/extend',{seconds:300})
+  api.post.mockRejectedValue({response:{data:{error:{message:'Не удалось'}}}})
+  await wrapper.get('[aria-label="Скорость движения монстров в процентах"]').setValue('200');await flushPromises()
+  expect(wrapper.get('[aria-label="Скорость движения монстров в процентах"]').element.value).toBe('100')
+  expect(wrapper.get('input[type="range"][aria-label="Лимит волн"]').element.value).toBe('0')
+})
+
+it('inspects tower health and retained rubble damage even with a tower waiting for placement',async()=>{
+  snapshot.reward={id:'pending',level:1}
+  snapshot.world.towers=[{id:'placed',owner_id:'u',x:2,y:2,type:'sniper',level:2,hp:180,max_hp:250,damage:1870}]
+  await open()
+  wrapper.findComponent(Field).vm.$emit('cell',{x:2,y:2});await flushPromises()
+  const inspector=()=>wrapper.get('.coop-inspector')
+  expect(inspector().text()).toContain('Рельсотрон II')
+  expect(inspector().text()).toContain('Саша')
+  expect(inspector().text()).toContain('180 / 250')
+  expect(inspector().text()).toMatch(/1.?870/)
+  expect(wrapper.find('#coop-build-title').exists()).toBe(false)
+  snapshot.world.towers[0].hp=0;snapshot.world.revision++
+  await wrapper.setProps({refreshKey:1});await flushPromises()
+  expect(inspector().text()).toContain('Обломки')
+  expect(inspector().text()).toContain('0 / 250')
+  expect(inspector().text()).toMatch(/1.?870/)
+  await wrapper.get('[aria-label="Закрыть сведения о башне"]').trigger('click')
+  expect(wrapper.find('.coop-inspector').exists()).toBe(false)
+  wrapper.findComponent(Field).vm.$emit('cell',{x:3,y:3});await flushPromises()
+  expect(wrapper.find('#coop-build-title').exists()).toBe(true)
+})
+
+it('warns before the first raider wave unless the wave or time limit prevents it',async()=>{
+  Object.assign(snapshot.world,{phase:'intermission',wave:5,time:300,ends_at:1800,next_wave_at:360,tower_combat:{from_wave:6},wave_limit:0})
+  await open()
+  expect(wrapper.get('.coop-raider-warning').attributes('title')).toBe('Следующая волна: рейдеры атакуют башни.')
+  for(const changes of [{wave_limit:5},{wave_limit:0,time:1800},{time:300,wave:6}]){
+    Object.assign(snapshot.world,changes);snapshot.world.revision++
+    await wrapper.setProps({refreshKey:snapshot.world.revision});await flushPromises()
+    expect(wrapper.find('.coop-raider-warning').exists()).toBe(false)
+  }
+})
+
+it('extends a victory with a chosen package and refreshes the task catalog',async()=>{
+  snapshot.status='finished';Object.assign(snapshot.world,{phase:'won',wave:3,started_at:0})
+  const get=api.get.getMockImplementation()
+  api.get.mockImplementation(async url=>url==='/task-packages'?{data:[{id:'next-pack',name:'Продолжение',task_count:1}]}:get(url))
+  api.post.mockImplementation(async()=>{
+    snapshot.status='stopped';snapshot.world.phase='intermission';snapshot.world.revision++
+    snapshot.tasks.push({id:'c',title:'Новая задача',level:2})
+    return {data:structuredClone(snapshot)}
+  })
+  await open({teacher:true})
+  await wrapper.findAll('button').find(b=>b.text()==='Продлить с пакетом').trigger('click');await flushPromises()
+  await wrapper.get('[aria-label="Новый пакет задач"]').setValue('next-pack')
+  await wrapper.get('.coop-package-picker').trigger('submit');await flushPromises()
+  expect(api.post).toHaveBeenLastCalledWith('/battles/b/cooperative/extend',{seconds:300,package_id:'next-pack'})
+  expect(wrapper.find('.coop-package-picker').exists()).toBe(false)
+  expect(wrapper.text()).toContain('Новая задача')
+})
