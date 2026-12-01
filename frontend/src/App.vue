@@ -46,7 +46,7 @@
         <BattleResultDetail v-else-if="route.name === 'my-result-detail'" :path="`/me/results/${route.params.battleId}`" :task-id="route.query.task ? String(route.query.task) : undefined" :restore-task-id="roomData.task?.id" :refresh-key="reportVersion" @resume="resumeBattle" @restore="restoreSubmission" />
         <template v-else-if="showTeacherConsole">
           <template v-if="teacherPage === 'battles'">
-            <BattleResultDetail v-if="isStudentReportPage" :path="`/battles/${route.params.battleId}/students/${route.params.studentId}/results`" :back-path="`/battles/${route.params.battleId}?view=students`" :task-id="route.query.task ? String(route.query.task) : undefined" :refresh-key="reportVersion" teacher />
+            <BattleResultDetail v-if="isStudentReportPage" :path="`/battles/${route.params.battleId}/students/${route.params.studentId}/results`" :back-path="`/battles/${route.params.battleId}?view=${selectedBattle?.mode==='cooperative'?'leaders':'students'}`" :task-id="route.query.task ? String(route.query.task) : undefined" :refresh-key="reportVersion" teacher />
             <TeacherBattleRoomLogView
               v-else-if="isBattleRoomLogPage"
               :room-log="selectedBattleRoomLog"
@@ -296,7 +296,7 @@ const taskActionPanel = ref(null)
 const selectedTaskPackageId = ref(null)
 const selectedTaskPackage = ref(null)
 const selectedPackageTaskId = ref(null)
-const authOptions = reactive({ devLoginEnabled: false, geekclassEnabled: true })
+const authOptions = reactive({ devLoginEnabled: false, geekclassEnabled: true, bootstrapEnabled: false })
 const isAuthRedirecting = ref(false)
 
 const loginForm = reactive({ name: 'Teacher', external_id: 'teacher-1', role: 'teacher' })
@@ -677,6 +677,7 @@ function unbindUnloadHandlers() {
   unloadHandlersBound = false
 }
 
+let subscribedScope = '', pendingScope = ''
 function subscribeSocket() {
   if (!socket || !me.value) return
   const scopes = {
@@ -684,7 +685,15 @@ function subscribeSocket() {
     room_id: myRoom.room_id || undefined,
     match_id: myRoom.match_id || undefined
   }
+  if (!socket.connected) return
+  const scope = JSON.stringify([socket.id, me.value.id, scopes])
+  if (scope === subscribedScope || scope === pendingScope) return
+  pendingScope = scope
+  const failed = setTimeout(() => { if (pendingScope === scope) pendingScope = '' }, 15000)
   socket.emit('subscribe', scopes, async reply => {
+    clearTimeout(failed)
+    if (pendingScope === scope) pendingScope = ''
+    if (reply?.status === 'subscribed') subscribedScope = scope
     if (!reply?.guard_proof) return
     try {
       const guard = await withGuardProgress('lan', () => proveInClassroom(reply.guard_proof))
@@ -693,7 +702,7 @@ function subscribeSocket() {
         socket?.emit('subscribe', { ...scopes, guard }, result => {
           clearTimeout(timeout)
           if (result?.error) reject({ response: { data: result } })
-          else resolve(result)
+          else { if (result?.status === 'subscribed') subscribedScope = scope; resolve(result) }
         })
       })))
     } catch { /* Protected HTTP refreshes report the actionable network error. */ }
@@ -831,6 +840,7 @@ async function devLogin() {
 async function loadAuthOptions() {
   try {
     const { data } = await api.get('/auth/options')
+    authOptions.bootstrapEnabled = data?.bootstrap_enabled === true
     authOptions.devLoginEnabled = Boolean(data?.dev_login_enabled)
     authOptions.geekclassEnabled = Boolean(data?.geekclass_enabled ?? true)
   } catch {
@@ -1052,22 +1062,22 @@ async function leaveQueue() {
   await loadLeaderboard().catch(() => {})
 }
 
-async function loadQueue(battleId = selectedBattleId.value) {
+async function loadQueue(battleId = selectedBattleId.value, supplied = null) {
   if (!battleId) return null
-  const { data } = await api.get(`/battles/${battleId}/queue`)
+  const { data } = supplied ? { data: supplied } : await api.get(`/battles/${battleId}/queue`)
   queue.entries = data.entries || []
   queue.meta = data.matchmaking || null
   return data
 }
 
-async function loadLeaderboard(battleId = selectedBattleId.value) {
+async function loadLeaderboard(battleId = selectedBattleId.value, supplied = null) {
   if (!battleId) return
   const epoch = sessionEpoch
   const meId = me.value?.id
   const previousPoints = meId ? leaderboardPointsMemo[`${battleId}:${meId}`] : null
   const previousLeader = leaderboardBattleId === battleId ? leaderboard.participants[0]?.user_id : null
   const previousPlace = leaderboard.participants.findIndex(p => p.user_id === meId) + 1
-  const { data } = await api.get(`/battles/${battleId}/leaderboard`)
+  const { data } = supplied ? { data: supplied } : await api.get(`/battles/${battleId}/leaderboard`)
   if (epoch !== sessionEpoch || me.value?.id !== meId) return
   leaderboard.participants = data.participants || []
   leaderboardBattleId = battleId
@@ -1158,11 +1168,11 @@ async function loadBattleTasks() {
   battleTasks.value = data
 }
 
-async function loadCurrentRoom() {
+async function loadCurrentRoom(supplied = null) {
   if (!myRoom.room_id) return
   const roomId = myRoom.room_id
   const epoch = sessionEpoch
-  const roomRes = await api.get(`/rooms/${roomId}`)
+  const roomRes = supplied ? { data: supplied } : await api.get(`/rooms/${roomId}`)
   if (epoch !== sessionEpoch || myRoom.room_id !== roomId) return
   roomData.status = roomRes.data.status
   roomData.participants = roomRes.data.participants || []
@@ -1221,7 +1231,16 @@ async function loadBattleContext() {
 async function syncSnapshot() {
   const previousBattleId = studentJoinedBattleId.value
   const epoch = sessionEpoch
-  await loadBattles()
+  const useBootstrap = !showTeacherConsole.value && authOptions.bootstrapEnabled
+  const stateRequest = !showTeacherConsole.value ? api.get(useBootstrap ? '/me/bootstrap' : '/me/state') : null
+  // Attach rejection immediately while the independent catalogue is loading.
+  stateRequest?.catch(() => {})
+  let bootstrap = null
+  if (useBootstrap) {
+    bootstrap = (await stateRequest).data
+    if (epoch !== sessionEpoch || !me.value) return
+    battles.value = bootstrap.battles
+  } else await loadBattles()
   if (epoch !== sessionEpoch || !me.value) return
   if (showTeacherConsole.value) {
     await loadTaskPackages()
@@ -1235,7 +1254,7 @@ async function syncSnapshot() {
     if ((isBattleDetailsPage.value || isBattleRoomLogPage.value) && selectedBattleId.value) await loadBattleContext()
     return
   }
-  const { data } = await api.get('/me/state')
+  const data = bootstrap ? bootstrap.state : (await stateRequest).data
   if (epoch !== sessionEpoch || !me.value) return
   me.value = data.me
   streak.value = Number(data.me.win_streak || 0)
@@ -1246,12 +1265,12 @@ async function syncSnapshot() {
   myRoom.match_id = data.match_id
   if (data.match_id) observedMatches.add(String(data.match_id))
   myRoom.battle_id = data.battle_id
-  if (data.room_id) await loadCurrentRoom()
+  if (data.room_id) await loadCurrentRoom(bootstrap?.room)
   else {
     roomData.task = null
     roomData.mySubmission = null
     isSubmissionChecking.value = false
-    if (data.battle_id && selectedBattle.value?.mode !== 'cooperative') await Promise.all([loadQueue(), loadLeaderboard()])
+    if (data.battle_id && selectedBattle.value?.mode !== 'cooperative') await Promise.all([loadQueue(selectedBattleId.value, bootstrap?.queue), loadLeaderboard(selectedBattleId.value, bootstrap?.leaderboard)])
     else { queue.entries = []; queue.meta = null; leaderboard.participants = [] }
   }
   subscribeSocket()
@@ -1471,8 +1490,7 @@ onMounted(async () => {
   window.addEventListener('gcb-ui-error', reportUiError)
   refreshTimer = setInterval(() => { if (me.value && document.visibilityState === 'visible') syncData().catch(() => {}) }, 10000)
   try {
-    await loadAuthOptions()
-    await loadMe()
+    await Promise.all([loadAuthOptions(), loadMe()])
     authResolved.value = true
 
     if (me.value) {

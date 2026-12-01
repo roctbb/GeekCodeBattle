@@ -236,7 +236,7 @@ def test_guard_transport_uses_dedicated_signed_key_and_never_redirects(app, monk
     def post(url, **kwargs):
         calls.append((url, kwargs))
         return SimpleNamespace(status_code=200, content=b'{}', json=lambda: {'items': []})
-    monkeypatch.setattr(guard_client.requests, 'post', post)
+    monkeypatch.setattr(guard_client, 'post', post)
     with app.app_context():
         assert guard_client.call('rooms', 2) == {'items': []}
         url, options = calls[0]
@@ -445,3 +445,17 @@ def test_guard_renewals_batch_large_lobbies(app,fair):
         db.session.commit()
         assert renew_restrictions()==201
     assert [len(payload['renew']) for _,_,payload in calls]==[200,1]
+
+
+def test_cached_reads_never_admit_or_submit_and_leave_invalidates_access(app, fair, monkeypatch):
+    from app.services import guard_cache
+    _, student, _, battle, calls, _ = fair
+    join(student)
+    monkeypatch.setattr(guard_cache, 'get', lambda context: {'confirmed': True})
+    calls.clear()
+    assert student.get('/api/v1/me/bootstrap').status_code == 200
+    assert not calls
+    assert student.post(f'/api/v1/battles/{battle}/queue/ready').status_code == 428
+    assert student.post(f'/api/v1/battles/{battle}/queue/leave').status_code == 200
+    assert student.get('/api/v1/me/bootstrap').status_code == 200
+    assert student.get(f'/api/v1/battles/{battle}/queue').status_code == 403

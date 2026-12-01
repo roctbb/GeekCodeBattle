@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 import jwt
 import requests
+from .http_client import post
 from flask import current_app
 
 
@@ -28,7 +29,7 @@ def call(path, actor_id=None, **payload):
     token = jwt.encode({'sub': 'geekcodebattle', 'aud': 'guard:battles', 'iat': at, 'exp': at + 30},
                        secret, algorithm='HS256')
     try:
-        response = requests.post(origin.rstrip('/') + '/api/v1/internal/battles/network/' + path,
+        response = post(origin.rstrip('/') + '/api/v1/internal/battles/network/' + path,
             json={**({'actor_id': actor_id} if actor_id is not None else {}), **payload},
             headers={'Authorization': 'Bearer ' + token}, timeout=(3, 5), allow_redirects=False)
         if len(response.content) > 2 * 1024 * 1024:
@@ -41,3 +42,18 @@ def call(path, actor_id=None, **payload):
         return data
     except (requests.RequestException, ValueError):
         raise GuardUnavailable('unavailable') from None
+
+
+# Include failures as well as successful requests in dependency timing.
+_original_call = call
+
+def call(path, actor_id=None, **payload):
+    from time import monotonic
+    from flask import g, has_request_context
+    started = monotonic()
+    try:
+        return _original_call(path, actor_id, **payload)
+    finally:
+        if has_request_context() and path in {'proofs/start', 'proofs/consume'}:
+            name = 'guard_' + path.rsplit('/', 1)[1]
+            setattr(g, name, getattr(g, name, 0) + (monotonic() - started) * 1000)

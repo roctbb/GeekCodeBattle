@@ -1,6 +1,6 @@
 from urllib.parse import quote, urlparse, parse_qsl, urlencode, urlunparse
 
-from flask import Blueprint, request, session, current_app, redirect
+from flask import Blueprint, request, session, current_app, redirect, g
 
 from ..api.responses import ok, fail
 from ..api.serializers import user_out
@@ -49,6 +49,7 @@ def _frontend_redirect(next_path: str):
 def auth_options():
     return ok(
         {
+            "bootstrap_enabled": True,
             "dev_login_enabled": bool(current_app.config.get("ENABLE_DEV_LOGIN", False)),
             "geekclass_enabled": bool(current_app.config.get("ENABLE_GEEKCLASS_LOGIN", True)),
         }
@@ -150,10 +151,40 @@ def my_state():
     from ..services.player_state import player_state
     user = current_user()
     from ..services.streaks import battle_streaks
-    snapshot = player_state(user)
+    snapshot = getattr(g, 'guard_player_state', None) or player_state(user)
     me = user_out(user)
     me['win_streak'] = me['loss_streak'] = 0
     if snapshot['battle_id']:
         streak = battle_streaks(snapshot['battle_id'], [user.id])[user.id]
         me.update(win_streak=streak.win_streak, loss_streak=streak.loss_streak)
     return ok({"me": me, **snapshot})
+
+
+@auth_bp.get('/me/bootstrap')
+@login_required
+def bootstrap():
+    """One authorized snapshot for the player's initial screen and refresh."""
+    from flask import abort
+    from .battles import list_battles, leaderboard
+    from .rooms import get_room
+    from .queue import queue_state
+    from ..models import Battle
+    from ..utils import as_uuid
+
+    def data(result):
+        response, status = result if isinstance(result, tuple) else (result, result.status_code)
+        if status >= 400:
+            response.status_code = status
+            abort(response)
+        return response.get_json()
+
+    state = data(my_state())
+    result = {'state': state, 'battles': data(list_battles()), 'room': None, 'queue': None, 'leaderboard': None}
+    if state['room_id']:
+        result['room'] = data(get_room(state['room_id']))
+    elif state['battle_id']:
+        battle = db.session.get(Battle, as_uuid(state['battle_id']))
+        if battle and battle.mode != 'cooperative':
+            result['queue'] = data(queue_state(state['battle_id']))
+            result['leaderboard'] = data(leaderboard(state['battle_id']))
+    return ok(result)

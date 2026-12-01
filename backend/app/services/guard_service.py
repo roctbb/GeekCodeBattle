@@ -8,7 +8,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 from ..extensions import db
 from ..models import Battle, BattleGuardBinding, BattleGuardAttempt, QueueEntry, Room, Match
 from ..utils import as_uuid
-from . import guard_client
+from . import guard_client, guard_cache
 
 LIVE = {'lobby_open', 'running'}
 MESSAGE = 'Подключитесь к сети exam выбранного кабинета и авторизуйте это устройство в Guard.'
@@ -57,6 +57,7 @@ def engaged(battle, user):
 def cancel_attempt(client_id, battle_id, user_id, handles=()):
     from .scoring_service import lock_scoring
     lock_scoring()
+    lock_admission(battle_id)
     row = db.session.get(BattleGuardAttempt, as_uuid(client_id), populate_existing=True)
     if row is None and handles:
         row = BattleGuardAttempt(id=as_uuid(client_id), battle_id=battle_id, user_id=user_id, proof_ids=[])
@@ -74,6 +75,13 @@ def finish_attempt(client_id, battle_id, user_id, handle):
     for row in BattleGuardAttempt.query.filter_by(battle_id=battle_id, user_id=user_id, released=False).all():
         if row.id == as_uuid(client_id) or handle in row.proof_ids:
             db.session.delete(row)
+
+
+def lock_admission(battle_id):
+    # Stop/configuration updates lock the same Battle row. Unrelated scores and
+    # other classrooms no longer share the global scoring advisory lock.
+    if db.session.get_bind().dialect.name == 'postgresql':
+        db.session.execute(db.select(Battle.id).where(Battle.id == battle_id).with_for_update()).scalar_one()
 
 
 def require_access(battle, user, *, operation=None, ticket=None, proof_ids=None, admission=False):
@@ -94,12 +102,17 @@ def require_access(battle, user, *, operation=None, ticket=None, proof_ids=None,
                 if binding else {})
     payload = dict(battle_id=str(battle.id), user_id=external_id(user), room_id=battle.guard_room_id)
     actor = battle.guard_actor_id
+    cache_context = ['battle', original, expected, user.role]
+    cacheable = not admission and request.method == 'GET' and bool(expected)
+    if cacheable and not ticket and guard_cache.get(cache_context):
+        g.guard_access_context = original
+        return
     # Network calls must not hold Battle/scoring locks.
     db.session.rollback()
     if not ticket:
         client_id = str(uuid4())
-        from .scoring_service import lock_scoring
-        lock_scoring()
+        from .guard_service import lock_admission
+        lock_admission(battle.id)
         db.session.refresh(battle)
         if context(battle, user) != original or battle.status not in LIVE or (not admission and not engaged(battle, user)):
             db.session.rollback()
@@ -121,7 +134,7 @@ def require_access(battle, user, *, operation=None, ticket=None, proof_ids=None,
             cancel_attempt(client_id, battle.id, user.id)
             abort(denied('Guard вернул неверные данные проверки.', 503))
         handles = [item['id'] for item in items]
-        lock_scoring()
+        lock_admission(battle.id)
         db.session.refresh(battle)
         attempt = db.session.get(BattleGuardAttempt, as_uuid(client_id), populate_existing=True)
         if (not attempt or attempt.released or context(battle, user) != original or battle.status not in LIVE
@@ -147,8 +160,8 @@ def require_access(battle, user, *, operation=None, ticket=None, proof_ids=None,
             abort(denied())
     except (BadData, KeyError, TypeError):
         abort(denied('Подтверждение Guard истекло. Повторите действие.'))
-    from .scoring_service import lock_scoring
-    lock_scoring()
+    from .guard_service import lock_admission
+    lock_admission(battle.id)
     db.session.refresh(battle)
     attempt = db.session.get(BattleGuardAttempt, as_uuid(claims['client_id']), populate_existing=True)
     if (not attempt or attempt.released or attempt.battle_id != battle.id or attempt.user_id != user.id
@@ -178,8 +191,8 @@ def require_access(battle, user, *, operation=None, ticket=None, proof_ids=None,
     if not candidate:
         cancel_attempt(claims['client_id'], battle.id, user.id)
         abort(denied())
-    from .scoring_service import lock_scoring
-    lock_scoring()
+    from .guard_service import lock_admission
+    lock_admission(battle.id)
     db.session.refresh(battle)
     db.session.refresh(user)
     binding = db.session.get(BattleGuardBinding, (battle.id, user.id), populate_existing=True)
@@ -205,6 +218,8 @@ def require_access(battle, user, *, operation=None, ticket=None, proof_ids=None,
                 router_id=candidate['router_id'], released=False))
         finish_attempt(attempt.id, battle.id, user.id, candidate['restriction_id'])
     db.session.commit()
+    if cacheable:
+        guard_cache.put(cache_context, candidate)
     g.guard_access_context = original
 
 
@@ -236,6 +251,7 @@ def valid_evidence(data, user_id, expected):
 
 
 def mark_released(battle_id, user_id=None):
+    lock_admission(battle_id)
     query = BattleGuardBinding.query.filter_by(battle_id=battle_id)
     if user_id:
         query = query.filter_by(user_id=user_id)
@@ -343,9 +359,10 @@ def request_guard():
             battle = db.session.get(Battle, room.battle_id) if room and allowed else None
         except (ValueError, TypeError, AttributeError):
             return
-    elif request.endpoint == 'auth.my_state':
+    elif request.endpoint in {'auth.my_state', 'auth.bootstrap'}:
         from .player_state import player_state
         state = player_state(user)
+        g.guard_player_state = state
         battle = get_battle_or_none(state['battle_id']) if state['battle_id'] else None
     require_access(battle, user, ticket=request.headers.get('X-Guard-Ticket'),
                    proof_ids=request.headers.get('X-Guard-Proofs', '').split(','),

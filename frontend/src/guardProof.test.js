@@ -33,3 +33,12 @@ it('retries only policy-pending rejections, without replaying failed operations'
   await expect(waitForGuardPolicy(unsafe)).rejects.toBe(timeout)
   expect(unsafe).toHaveBeenCalledTimes(1)
 })
+
+it('returns the confirmed router without waiting for an unreachable peer', async () => {
+  const slow = { id: 'unreachable', token: 'opaque', url: 'https://slow.example/v1/browser-proof' }
+  const result = await proveInClassroom({ ...challenge, items: [challenge.items[0], slow] }, async url => {
+    if (url.includes('slow.example')) return new Promise(() => {})
+    return { ok: true }
+  })
+  expect(result.proof_ids).toEqual(['proof'])
+})

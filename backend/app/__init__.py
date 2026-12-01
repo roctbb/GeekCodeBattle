@@ -1,6 +1,7 @@
 from flask import Flask, jsonify
 from flask_cors import CORS
-from flask import session, request
+from flask import session, request, g
+from time import monotonic
 from flask_socketio import join_room, leave_room
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -113,13 +114,30 @@ def create_app(config=None) -> Flask:
     app.register_blueprint(cooperative_bp)
     app.register_blueprint(planner_bp, url_prefix='/api/integrations/course-planner/v1', name='course_planner_api')
 
+    @app.before_request
+    def start_api_timing():
+        g.api_started = monotonic()
+
     from .services.guard_service import request_guard
     app.before_request(request_guard)
 
     @app.after_request
     def private_api(response):
+        response.headers.add('Server-Timing', f"app;dur={(monotonic()-getattr(g, 'api_started', monotonic()))*1000:.1f}")
+        for name in ('guard_start', 'guard_consume'):
+            if hasattr(g, name):
+                response.headers.add('Server-Timing', f'{name};dur={getattr(g, name):.1f}')
+        if getattr(g, 'guard_cache_hit', False):
+            response.headers.add('Server-Timing', 'guard_cache;desc="hit";dur=0')
         if request.path.startswith('/api/'):
             response.headers['Cache-Control'] = 'no-store'
+        if request.method == 'GET' and response.status_code == 200 and response.is_json and len(response.get_data()) > 2048:
+            import hashlib
+            etag = hashlib.sha256(response.get_data()).hexdigest()
+            response.set_etag(etag)
+            if request.if_none_match.contains(etag):
+                response.status_code = 304
+                response.set_data(b'')
         return response
 
     @socketio.on("subscribe")
