@@ -23,9 +23,10 @@ def load_pack(path):
     return tasks, [adaptation.LEVELS[t['difficulty']] for t in tasks]
 
 
-def schedule(levels, pace, easy_first, delay):
+def schedule(levels, pace, easy_first, delay, players):
     events = []
-    for user, factor in enumerate((.75, .85, .95, 1.05, 1.15, 1.25)):
+    for user in range(players):
+        factor = (.75, .85, .95, 1.05, 1.15, 1.25)[user % 6]
         pools = {level: [i for i, l in enumerate(levels) if l == level] for level in (1, 2, 3)}
         for level, ids in pools.items():
             shift = user % 3
@@ -45,11 +46,11 @@ def schedule(levels, pace, easy_first, delay):
 
 
 def run(case):
-    pack, pace, cutoff, strategy, scenario, delay, duration = case
+    pack, pace, cutoff, strategy, scenario, delay, duration, players = case
     tasks, levels = load_pack(pack)
     matches = [SimpleNamespace(id=i, task_id=i, task_snapshot=t) for i, t in enumerate(tasks)]
-    world = engine.new_world(6, duration, len(tasks))
-    events = schedule(levels, pace, scenario == 'easy', delay)
+    world = engine.new_world(players, duration, len(tasks))
+    events = schedule(levels, pace, scenario == 'easy', delay, players)
     index, samples, pending, checker_delays = 0, [], [], []
     bx, by = world['base']
     cells = sorted(((x, y) for x in range(world['cols']) for y in range(world['rows']) if engine.buildable(world, x, y)),
@@ -90,7 +91,7 @@ def run(case):
         if world['phase'] in engine.FINAL_PHASES:
             break
     return dict(pack=pack, pace=pace, cutoff=cutoff, strategy=strategy, scenario=scenario, checker_delay=delay,
-                duration=duration, balance=world['balance'], result=world['phase'], hp=world['base_hp'],
+                duration=duration, players=players, balance=world['balance'], result=world['phase'], hp=world['base_hp'],
                 towers=len(world['towers']), waves=world['wave'], elapsed=round(world['time']-(world['started_at'] or 0)))
 
 
@@ -102,11 +103,14 @@ if __name__ == '__main__':
     parser.add_argument('--strategies', default='SM')
     parser.add_argument('--scenarios', default='center,easy,field')
     parser.add_argument('--checker-delays', default='0')
+    parser.add_argument('--players', type=int, default=6)
     parser.add_argument('--duration', type=int, default=1800)
     parser.add_argument('--workers', type=int, default=4)
     args = parser.parse_args()
+    if args.players < 1:
+        parser.error('--players must be positive')
     cases = itertools.product([args.pack], map(int, args.paces.split(',')), map(int, args.cuts.split(',')),
-                              args.strategies, args.scenarios.split(','), map(int, args.checker_delays.split(',')), [args.duration])
+                              args.strategies, args.scenarios.split(','), map(int, args.checker_delays.split(',')), [args.duration], [args.players])
     with Pool(args.workers) as pool:
         for result in pool.imap_unordered(run, cases):
             print(json.dumps(result, ensure_ascii=False), flush=True)

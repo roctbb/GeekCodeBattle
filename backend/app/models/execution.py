@@ -10,6 +10,8 @@ class BattleExecution(db.Model):
     snapshot = db.Column(db.JSON, nullable=False)
     progress = db.Column(db.JSON)
     dispatched_at = db.Column(db.DateTime(timezone=True))
+    next_dispatch_at = db.Column(db.DateTime(timezone=True))
+    dispatch_attempts = db.Column(db.Integer, nullable=False, default=0, server_default='0')
 
 
 class ExecutionArtifact(db.Model):

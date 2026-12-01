@@ -125,7 +125,7 @@ def get_battle_for_transition(battle_id):
 
 
 def create_battle(*, title: str, created_by, room_size: int = 2, package_ids=None, mode='duel', duration_seconds=1800):
-    battle = Battle(title=title, room_size=6 if mode == 'cooperative' else int(room_size),
+    battle = Battle(title=title, room_size=int(room_size),
                     mode=mode, duration_seconds=duration_seconds, created_by=as_uuid(created_by), status="draft")
     db.session.add(battle)
     db.session.commit()
@@ -209,8 +209,8 @@ def delete_finished_battle(battle):
     if battle.status != "finished":
         return False, "battle_not_finished"
 
-    from ..models import BattleGuardBinding
-    if BattleGuardBinding.query.filter_by(battle_id=battle.id).first():
+    from ..models import BattleGuardBinding, BattleGuardAttempt
+    if BattleGuardBinding.query.filter_by(battle_id=battle.id).first() or BattleGuardAttempt.query.filter_by(battle_id=battle.id).first():
         return False, 'guard_release_pending'
 
     room_ids = (

@@ -39,6 +39,22 @@ def queue_state(battle_id):
     )
 
     queue_by_user = {e.user_id: (e, u) for e, u in queue_rows}
+    if battle.mode == 'cooperative':
+        from ..models import CooperativeGame
+        game = db.session.get(CooperativeGame, battle.id)
+        entries = []
+        for entry, user in queue_rows:
+            online = presence_runtime.is_online(str(user.id))
+            status = ('offline' if not online else 'playing' if battle.status == 'running'
+                      else 'paused' if battle.status == 'stopped' else 'waiting')
+            entries.append({'user_id': str(user.id), 'name': user.name, 'rating': user.rating,
+                'status': status, 'is_ready': False, 'is_fighting': False, 'is_online': online,
+                'enqueued_at': entry.enqueued_at.isoformat(), 'match_id': None,
+                'room_id': str(game.room_id) if game else None})
+        return ok({'battle_id': str(battle.id), 'status': battle.status, 'entries': entries,
+                   'matchmaking': {'reason': 'cooperative', 'room_size': None, 'min_players_to_start': 1,
+                                   'ready_total': 0, 'ready_eligible': 0, 'active_total': len(entries),
+                                   'can_start_now': battle.status == 'lobby_open' and bool(entries)}})
     active_rows = (
         db.session.query(MatchParticipant.student_id, Match.id, Room.id, MatchParticipant.is_disconnected)
         .join(Match, Match.id == MatchParticipant.match_id)

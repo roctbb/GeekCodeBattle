@@ -35,8 +35,8 @@
           </div>
           <dl class="battle-pulse" aria-label="Состояние батла">
             <div><dt>Участников</dt><dd>{{ members.length }}</dd></div>
-            <div><dt>Решают</dt><dd>{{ members.filter(p => p.status === 'fighting').length }}</dd></div>
-            <div><dt>Готовы к раунду</dt><dd>{{ members.filter(p => p.status === 'ready').length }}</dd></div>
+            <div><dt>{{ cooperative ? 'В лобби' : 'Решают' }}</dt><dd>{{ members.filter(p => cooperative ? p.status !== 'away' : p.status === 'fighting').length }}</dd></div>
+            <div><dt>{{ cooperative ? 'В сети' : 'Готовы к раунду' }}</dt><dd>{{ members.filter(p => cooperative ? p.is_online : p.status === 'ready').length }}</dd></div>
             <div><dt>Задач</dt><dd>{{ battleTasks.length }}</dd></div>
           </dl>
           <div class="staff-section-heading">
@@ -45,7 +45,7 @@
           </div>
           <div v-if="visibleMembers.length" class="table-responsive staff-table-wrap">
             <table class="table staff-table mb-0">
-              <thead><tr><th>Участник</th><th>Состояние</th><th class="text-end">Очки</th></tr></thead>
+              <thead><tr><th>Участник</th><th>Состояние</th><th class="text-end">{{ cooperative ? 'Урон башен' : 'Очки' }}</th></tr></thead>
               <tbody><tr v-for="person in visibleMembers.slice(0,12)" :key="person.user_id">
                 <th><button class="student-link" @click="$emit('open-student', { studentId: person.user_id })"><span class="presence-dot" :class="person.is_online ? 'online' : 'offline'" :aria-label="person.is_online ? 'В сети' : 'Не в сети'"></span>{{ person.name }}</button></th>
                 <td><span class="member-state" :class="person.status">{{ memberStatus(person.status) }}</span></td><td class="text-end tabular">{{ person.points }}</td>
@@ -123,6 +123,7 @@ const emit = defineEmits(['update:section', 'invite-saved', 'guard-saved', 'upda
 const sections = computed(()=>[{ id:'overview', label:'Обзор' }, ...(props.selectedBattle?.mode==='cooperative'?[{id:'game',label:'Общее поле'}]:[]),{ id:'students', label:'Ученики' }, ...(props.selectedBattle?.mode==='cooperative'?[]:[{ id:'rooms', label:'Комнаты' }]), { id:'settings', label:'Настройки' }])
 const tab = computed({ get: () => sections.value.some(s => s.id === props.section) ? props.section : 'overview', set: value => emit('update:section', value) })
 const status = computed(() => props.selectedBattle?.status || 'draft')
+const cooperative = computed(() => props.selectedBattle?.mode === 'cooperative')
 const needsSetup = computed(() => !props.selectedBattle?.invite_code || !props.battleTasks.length)
 const mainAction = computed(() => status.value === 'finished' ? null : status.value === 'running' ? { label:'Приостановить', icon:'pause', event:'stop' } : needsSetup.value ? { label:'Настроить батл', icon:'settings' } : status.value === 'draft' ? { label:'Открыть лобби', icon:'door', event:'open-lobby' } : { label:status.value === 'stopped' ? 'Продолжить' : 'Запустить', icon:'play', event:'start' })
 function primaryAction() { if (mainAction.value.event) emit(mainAction.value.event); else tab.value = 'settings' }
@@ -142,8 +143,8 @@ const members = computed(() => {
   const queue = new Map(props.queueEntries.map(p => [p.user_id, p])), board = new Map(props.leaderboardParticipants.map(p => [p.user_id, p]))
   return [...new Set([...queue.keys(), ...board.keys()])].map(id => {
     const q = queue.get(id), b = board.get(id)
-    return { user_id:id, name:q?.name || b?.name || 'Участник', status:q?.status || 'away', is_online:q?.is_online ?? b?.is_online ?? false, points:Number(b?.battle_points ?? b?.season_points ?? 0) }
-  }).sort((a,b) => (({fighting:0,ready:1,not_ready:2,away:3})[a.status] ?? 2) - (({fighting:0,ready:1,not_ready:2,away:3})[b.status] ?? 2) || a.name.localeCompare(b.name, 'ru'))
+    return { user_id:id, name:q?.name || b?.name || 'Участник', status:q?.status || 'away', is_online:cooperative.value ? (q?.is_online ?? false) : (q?.is_online ?? b?.is_online ?? false), points:Number(b?.battle_points ?? b?.season_points ?? 0) }
+  }).sort((a,b) => (({fighting:0,playing:0,ready:1,waiting:1,paused:1,not_ready:2,offline:2,away:3})[a.status] ?? 2) - (({fighting:0,playing:0,ready:1,waiting:1,paused:1,not_ready:2,offline:2,away:3})[b.status] ?? 2) || a.name.localeCompare(b.name, 'ru'))
 })
 const visibleMembers = computed(() => members.value.filter(p => p.name.toLocaleLowerCase().includes(memberQuery.value.trim().toLocaleLowerCase())))
 const filteredPackages = computed(() => props.taskPackages.filter(p => p.name.toLocaleLowerCase().includes(packageQuery.value.trim().toLocaleLowerCase())))
@@ -152,7 +153,7 @@ const filteredRooms = computed(() => props.battleLogs.filter(room => {
   const text = [room.latest_match?.task?.title, ...(room.latest_match?.participants || []).map(p => p.student?.name || p.name)].join(' ').toLocaleLowerCase()
   return (roomFilter.value === 'completed' ? completed : !completed) && text.includes(roomQuery.value.trim().toLocaleLowerCase())
 }))
-const memberStatus = value => ({ fighting:'Решает', ready:'Готов', not_ready:'Не готов', away:'Не в лобби' })[value] || 'Ожидает'
+const memberStatus = value => ({ fighting:'Решает', ready:'Готов', not_ready:'Не готов', away:'Не в лобби', playing:'В игре', waiting:'В лобби', paused:'Пауза', offline:'Нет связи' })[value] || 'Ожидает'
 const roomStatus = value => ({ active:'Идёт решение', finished:'Завершена', cancelled:'Отменена', waiting_ready:'Ожидает старта' })[value] || 'Ожидает'
 const formatDate = value => value ? new Date(value).toLocaleString('ru-RU', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' }) : '—'
 </script>

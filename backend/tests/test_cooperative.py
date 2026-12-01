@@ -91,21 +91,97 @@ def test_permanent_atomic_placement_and_ownership(app):
     assert first.post(f"/api/v1/rooms/{state['room_id']}/submit", json={'source_code': 'x', 'language': 'python'}).status_code == 409
 
 
-def test_six_players_late_join_fixed_map_and_leave(app):
+def test_unlimited_late_join_fixed_map_and_leave(app):
     teacher, bid, tasks, students = setup_game(app, 1)
     original = students[0][0].get(f'/api/v1/battles/{bid}/cooperative').json['world']
-    for index in range(1, 7):
+    for index in range(1, 12):
         client = app.test_client()
         login_dev(client, str(8000 + index), f'Late {index}', 'student')
         response = client.post('/api/v1/battles/join', json={'code': 'COOP-' + bid[:8]})
-        assert response.status_code == (200 if index < 6 else 409)
-        if index < 6:
-            assert client.get(f'/api/v1/battles/{bid}/cooperative').json['world']['paths'] == original['paths']
+        assert response.status_code == 200
+        assert client.get(f'/api/v1/battles/{bid}/cooperative').json['world']['paths'] == original['paths']
     state = students[0][0].get(f'/api/v1/battles/{bid}/cooperative').json
-    assert len(state['participants']) == 6
+    assert len(state['participants']) == 12
     assert state['world']['players_at_start'] == 1
     assert students[0][0].post(f'/api/v1/battles/{bid}/queue/leave').status_code == 200
     assert students[0][0].get('/api/v1/me/state').json['battle_id'] is None
+
+
+def test_starting_team_above_six_scales_map_and_wave_budget(app):
+    from app.services import cooperative_engine as engine
+    small = engine.new_world(6, 1800, 24)
+    large = engine.new_world(12, 1800, 24)
+    assert large['players_at_start'] == 12
+    assert sum(engine.buildable(large, x, y) for x in range(large['cols']) for y in range(large['rows'])) >= 12*24
+    engine.start_wave(small)
+    engine.start_wave(large)
+    assert sum(large['wave_health']) == 2*sum(small['wave_health'])
+    assert large['quota'] == 2*small['quota']
+
+
+def test_cooperative_queue_removes_left_player_and_marks_return(app, monkeypatch):
+    from app.services import presence_runtime
+    teacher, bid, _, students = setup_game(app)
+    monkeypatch.setattr(presence_runtime, 'is_online', lambda _: True)
+    first = students[0][0]
+    route = f'/api/v1/battles/{bid}/queue'
+    assert {row['status'] for row in teacher.get(route).json['entries']} == {'playing'}
+    first.post(route+'/leave')
+    assert students[0][1]['id'] not in {row['user_id'] for row in teacher.get(route).json['entries']}
+    first.post('/api/v1/battles/join', json={'code': 'COOP-'+bid[:8]})
+    assert len(teacher.get(route).json['entries']) == 2
+    monkeypatch.setattr(presence_runtime, 'is_online', lambda _: False)
+    assert {row['status'] for row in teacher.get(route).json['entries']} == {'offline'}
+
+
+def test_executor_recovery_rotates_retries_without_starving_new_attempts(app, monkeypatch):
+    from datetime import datetime, timezone, timedelta
+    import requests
+    from app.extensions import db
+    from app.models import BattleExecution, Submission
+    from app.services import geekexecutor
+    _, bid, tasks, students = setup_game(app, 3)
+    app.config.update(GEEKEXECUTOR_URL='http://executor.test', GEEKEXECUTOR_SECRET='e'*40)
+    monkeypatch.setattr(geekexecutor.requests, 'post', lambda *args, **kwargs: (_ for _ in ()).throw(requests.Timeout()))
+    ids = [client.post(f'/api/v1/battles/{bid}/cooperative/tasks/{tasks[0]}/submit',
+        json={'language': 'python', 'source_code': 'print(2)'}).json['submission_id'] for client, _ in students]
+    with app.app_context():
+        now = datetime.now(timezone.utc)
+        for index, sid in enumerate(ids):
+            db.session.get(Submission, UUID(sid)).created_at = now-timedelta(seconds=63-index)
+        db.session.commit()
+        tried = []
+        def dispatch(sid, *args):
+            tried.append(sid)
+            if sid != ids[2]:
+                raise requests.Timeout()
+            db.session.get(BattleExecution, UUID(sid)).dispatched_at = now
+            db.session.commit()
+            return {'job_id': sid}
+        monkeypatch.setattr(geekexecutor, 'dispatch', dispatch)
+        for step in (0, 15, 30):
+            geekexecutor.recover_deliveries(now=now+timedelta(seconds=step))
+        assert tried[:3] == ids
+        assert db.session.get(BattleExecution, UUID(ids[2])).dispatch_attempts == 1
+
+
+def test_executor_uses_frozen_task_title_after_library_rename(app):
+    from app.extensions import db
+    from app.models import Task, BattleExecution
+    from app.services import geekexecutor
+    _, bid, tasks, students = setup_game(app)
+    with app.app_context():
+        db.session.get(Task, UUID(tasks[0])).title = 'Renamed in library'
+        db.session.commit()
+        app.config.update(GEEKEXECUTOR_URL='http://executor.test', GEEKEXECUTOR_SECRET='e'*40)
+        # Snapshot preparation is the boundary before HTTP dispatch.
+        from app.models import Match
+        from app.services import rooms_service, cooperative_service
+        match = Match.query.filter_by(task_id=UUID(tasks[0])).one()
+        sub = rooms_service.create_submission(match_id=match.id, student_id=students[0][1]['id'], language='python', source_code='print(2)')
+        task = cooperative_service.task_for(match)
+        run = geekexecutor.prepare(str(sub.id), False, task.statement_md, task.check_type, task.config_json)
+        assert run.snapshot['task']['name'] == 'easy'
 
 
 def test_guard_covers_new_endpoints_and_socket(app):
@@ -241,7 +317,8 @@ def test_automatic_finish_preserves_game_and_releases_guard(app, monkeypatch):
         db.session.add(BattleGuardBinding(battle_id=UUID(bid),user_id=UUID(students[0][1]['id']),
             restriction_id=str(uuid4()),device_id=str(uuid4()),router_id=str(uuid4()),released=False))
         db.session.commit()
-        cooperative_service.tick(bid, now=game.last_tick_at.replace(tzinfo=timezone.utc)+timedelta(seconds=1))
+        from app.services.rooms_service import _as_utc
+        cooperative_service.tick(bid, now=_as_utc(game.last_tick_at)+timedelta(seconds=1))
         assert db.session.get(Battle, UUID(bid)).status == 'finished'
         assert db.session.get(CooperativeGame, UUID(bid)).world['phase'] == 'won'
         assert Match.query.filter_by(room_id=game.room_id, finished_at=None).count() == 0
@@ -374,8 +451,9 @@ def test_extend_cannot_revive_a_finished_world_before_tick(app):
 
 
 def test_guard_binding_is_released_when_another_lobby_blocks_admission(app, monkeypatch):
+    from flask import g
     from app.extensions import db
-    from app.models import Battle, BattleGuardBinding, User
+    from app.models import Battle, BattleGuardBinding, BattleGuardAttempt, User
     from app.services import invites_service, guard_client
     _, _, _, students = setup_game(app)
     released = []
@@ -390,7 +468,10 @@ def test_guard_binding_is_released_when_another_lobby_blocks_admission(app, monk
         restriction = str(uuid4())
         db.session.add(BattleGuardBinding(battle_id=target.id, user_id=user.id, restriction_id=restriction,
             device_id=str(uuid4()), router_id=str(uuid4()), released=False))
+        attempt = BattleGuardAttempt(id=uuid4(), battle_id=target.id, user_id=user.id, proof_ids=[restriction], released=False)
+        db.session.add(attempt)
         db.session.commit()
+        g.guard_admission_attempt = str(attempt.id)
         _, error = invites_service.admit(user, code=target.invite_code)
         assert error[1] == 409
         assert BattleGuardBinding.query.filter_by(battle_id=target.id).count() == 0

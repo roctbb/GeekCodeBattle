@@ -140,7 +140,7 @@ def snapshot(execution_id, attempt, task_text, check_type, config):
     return dict(execution_id=execution_id, submission_id=execution_id, task_id=str(task.id),
                 user_id=str(attempt.student_id), course_id=str(room.battle_id), language=attempt.language,
                 files=[dict(name="main.cpp" if attempt.language == "cpp" else "main.py", artifact=field(attempt.source_code))],
-                answer=dict(mode="code", text=""), task=dict(name=task.title, language=attempt.language,
+                answer=dict(mode="code", text=""), task=dict(name=(match.task_snapshot or {}).get('title', task.title), language=attempt.language,
                     points=maximum, public_text=task_text, check_type=check_type, test_mode="external",
                     test_config=cfg, private_instructions=cfg.get("prompt", cfg.get("private_instructions", "")),
                     reference_answer=cfg.get("reference_answer", ""), gpt_model=cfg.get("gpt_model")))
@@ -182,26 +182,34 @@ def dispatch(execution_id, practice, task_text, check_type, config):
         if response.status_code != 202 or ack.get("accepted") is not True or ack.get("execution_id") != execution_id:
             raise ValueError("GeekExecutor did not acknowledge the execution")
         run.dispatched_at = datetime.now(timezone.utc)
+        run.next_dispatch_at = None
         db.session.commit()
         return {"job_id": execution_id}
 
 
-def recover_deliveries():
+def recover_deliveries(now=None):
     """The executor deduplicates execution_id, including a lost HTTP acknowledgement."""
     if not current_app.config.get('GEEKEXECUTOR_URL'):
         return 0
     from datetime import timedelta
     from ..models import Battle
-    now = datetime.now(timezone.utc)
+    now = now or datetime.now(timezone.utc)
     cutoff = now - timedelta(seconds=15)
     deadline = now - timedelta(seconds=current_app.config['SUBMISSION_CHECK_TIMEOUT_SECONDS'])
-    ids = [row[0] for row in db.session.query(BattleExecution.id).join(Submission, Submission.id == BattleExecution.id)
+    rows = db.session.query(BattleExecution).join(Submission, Submission.id == BattleExecution.id)
+    rows = (rows
            .join(Match, Match.id == Submission.match_id).join(Room, Room.id == Match.room_id)
            .join(Battle, Battle.id == Room.battle_id).filter(
                Battle.mode == 'cooperative', Submission.verdict == 'queued', Submission.created_at <= cutoff,
-               Submission.created_at > deadline, BattleExecution.dispatched_at.is_(None))
-           .order_by(Submission.created_at).limit(2).all()]
-    db.session.rollback()
+               Submission.created_at > deadline, BattleExecution.dispatched_at.is_(None),
+               db.or_(BattleExecution.next_dispatch_at.is_(None), BattleExecution.next_dispatch_at <= now))
+           .order_by(db.func.coalesce(BattleExecution.next_dispatch_at, Submission.created_at), Submission.id)
+           .with_for_update(of=BattleExecution, skip_locked=True).populate_existing().limit(2).all())
+    ids = [row.id for row in rows]
+    for row in rows:
+        row.dispatch_attempts = (row.dispatch_attempts or 0) + 1
+        row.next_dispatch_at = now + timedelta(seconds=min(120, 15 * 2 ** min(row.dispatch_attempts, 3)))
+    db.session.commit()  # Claim a retry slot before a slow network call or restart.
     for execution_id in ids:
         try:
             run = db.session.get(BattleExecution, execution_id)

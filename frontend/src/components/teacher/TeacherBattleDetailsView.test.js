@@ -39,3 +39,14 @@ it('uses the shared field instead of duel rooms for cooperative battles, includi
   expect(wrapper.get('[role=tabpanel]').attributes('id')).toBe('battle-panel-overview')
   expect(wrapper.find('.rooms-table').exists()).toBe(false)
 })
+
+it('shows cooperative presence and tower damage, including a player who left', () => {
+  wrapper = mount(TeacherBattleDetailsView, { global, props:{ selectedBattle:{ ...battle, mode:'cooperative' },
+    queueEntries:[{ user_id:'one', name:'Анна', status:'playing', is_online:true }],
+    leaderboardParticipants:[{ user_id:'one', name:'Анна', season_points:140 }, { user_id:'two', name:'Борис', season_points:30, is_online:true }] } })
+  expect(wrapper.text()).toContain('Урон башен')
+  expect(wrapper.text()).not.toContain('Готовы к раунду')
+  expect(wrapper.text()).not.toContain('Очки')
+  expect(wrapper.findAll('tbody tr')[1].text()).toContain('Не в лобби')
+  expect(wrapper.findAll('tbody tr')[1].find('.presence-dot').classes()).toContain('offline')
+})

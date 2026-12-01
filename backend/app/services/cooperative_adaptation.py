@@ -88,7 +88,7 @@ def natural_wave_plan(world):
              'swarm': ('runner', 'runner', 'crawler', 'runner', 'crawler', 'runner'),
              'heavy': ('heavy', 'crawler', 'heavy', 'runner', 'crawler', 'heavy')}[style]
     count = 12 if world['wave'] < 2 else round((12 + 2 * int(elapsed // 120)) * {'normal': 1, 'swarm': 1.7, 'heavy': .65}[style])
-    count = max(6, min(90, round(max(9, min(90, count)) * scale)))
+    count = max(6, round(max(9, min(90, count)) * scale))
     weights = [HEALTH[kinds[n % 6]] for n in range(count)]
     raw = [budget * weight / sum(weights) for weight in weights]
     health = [floor(h) for h in raw]

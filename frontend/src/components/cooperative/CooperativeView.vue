@@ -1,6 +1,6 @@
 <template>
   <section class="coop-view" :class="{'coop-solving':tab==='solve'}">
-    <header class="coop-heading"><div v-if="!teacher"><span class="eyebrow">Кооператив · {{ data.participants?.length || 0 }} / 6</span><h1>{{ battle.title }}</h1><span v-if="battle.fair_mode" class="status-chip">Честный режим · exam</span></div>
+    <header class="coop-heading"><div v-if="!teacher"><span class="eyebrow">Кооператив · {{ data.participants?.filter(p=>p.active).length || 0 }} участников</span><h1>{{ battle.title }}</h1><span v-if="battle.fair_mode" class="status-chip">Честный режим · exam</span></div>
       <div class="coop-actions"><template v-if="teacher"><button v-if="world && ['preparing','countdown','intermission'].includes(world.phase) && data.status==='running'" class="btn btn-primary" :disabled="busy" @click="control('waves/start')">Начать волну</button><button v-if="world && !ended" class="btn btn-outline-secondary" :disabled="busy" @click="control('extend',{seconds:300})">+5 минут</button></template><button v-else class="btn btn-outline-secondary" @click="$emit('leave')">Выйти</button></div>
     </header>
     <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>

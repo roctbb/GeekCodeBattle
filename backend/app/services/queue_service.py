@@ -25,8 +25,6 @@ def leave_queue(*, battle_id, user_id):
     from .scoring_service import lock_scoring
     lock_scoring()
     existing = QueueEntry.query.filter_by(battle_id=as_uuid(battle_id), user_id=as_uuid(user_id)).first()
-    if not existing:
-        return False
     from .matchmaker_service import _find_active_participant_ids
     from . import guard_service
     battle = get_battle_or_none(battle_id)
@@ -37,10 +35,11 @@ def leave_queue(*, battle_id, user_id):
             cooperative_study.close(game, battle, as_uuid(user_id))
     if (battle and battle.mode == 'cooperative') or not _find_active_participant_ids(as_uuid(battle_id), [as_uuid(user_id)]):
         guard_service.mark_released(as_uuid(battle_id), as_uuid(user_id))
-    db.session.delete(existing)
+    if existing:
+        db.session.delete(existing)
     db.session.commit()
     guard_service.flush_releases()
-    return True
+    return bool(existing)
 
 
 def set_ready(*, battle_id, user_id):

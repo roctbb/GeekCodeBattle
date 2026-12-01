@@ -27,8 +27,9 @@ def expand(points):
     return path
 
 
-def game_map(task_count=0):
-    # Reserve enough cells even if all six players solve the complete catalog.
+def game_map(task_count=0, players=6):
+    # Reserve the complete catalog for the starting team, with spare capacity
+    # for late arrivals to a small lobby. The map stays fixed after start.
     cols, rows = 22, 14
     while True:
         def xy(x, y):
@@ -42,7 +43,7 @@ def game_map(task_count=0):
             [[18, 13], [18, 11], [5, 11], [5, 9], [10, 9], [10, 7]],
         ]]
         blocked = {tuple(p) for path in paths for p in path} | {tuple(p) for p in base_cells}
-        if cols * rows - len(blocked) >= 6 * task_count:
+        if cols * rows - len(blocked) >= max(6, players) * task_count:
             return {'cols': cols, 'rows': rows, 'base': [(left + right) / 2, (top + bottom) / 2],
                     'base_cells': base_cells, 'paths': paths}
         cols += 2
@@ -53,8 +54,8 @@ def new_world(players, duration, task_count=0):
     return {
         'version': 2, 'balance': 'natural-v2', 'tower_types': deepcopy(TYPES),
         'revision': 0, 'time': 0., 'phase': 'preparing', 'wave': 0,
-        'players_at_start': max(1, min(6, players)), 'duration': duration,
-        'base_hp': 100, **game_map(task_count),
+        'players_at_start': max(1, players), 'duration': duration,
+        'base_hp': 100, **game_map(task_count, players),
         'towers': [], 'enemies': [], 'projectiles': [], 'effects': [],
         'sequence': 0, 'kills': 0, 'started_at': None, 'ends_at': None,
         'next_wave_at': None, 'spawn_at': 0., 'spawned': 0, 'quota': 0,

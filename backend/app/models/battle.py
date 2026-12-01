@@ -41,3 +41,14 @@ class BattleGuardBinding(db.Model):
     device_id = db.Column(db.String(36), nullable=False)
     router_id = db.Column(db.String(36), nullable=False)
     released = db.Column(db.Boolean, nullable=False, default=False)
+
+
+class BattleGuardAttempt(db.Model):
+    """Durable cancellation intent exists before any Guard network call."""
+    __tablename__ = 'battle_guard_attempts'
+    id = db.Column(UUID(as_uuid=True), primary_key=True)
+    battle_id = db.Column(UUID(as_uuid=True), db.ForeignKey('battles.id'), nullable=False, index=True)
+    user_id = db.Column(UUID(as_uuid=True), db.ForeignKey('users.id'), nullable=False)
+    proof_ids = db.Column(db.JSON, nullable=False, default=list)
+    released = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)

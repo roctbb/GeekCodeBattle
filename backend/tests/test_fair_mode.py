@@ -251,3 +251,118 @@ def test_guard_transport_uses_dedicated_signed_key_and_never_redirects(app, monk
         with pytest.raises(guard_client.GuardUnavailable):
             guard_client.call('rooms', 2)
     assert len(calls) == 1
+
+
+def test_left_tab_cannot_recreate_guard_binding_and_repeated_leave_releases_orphans(app, fair):
+    from app.extensions import db
+    from app.models import BattleGuardBinding
+    teacher, student, user, battle, calls, state = fair
+    join(student)
+
+    path = f'/api/v1/battles/{battle}'
+    old_read = proof_headers(student.get(path))
+    assert student.post(f'/api/v1/battles/{battle}/queue/leave').status_code == 200
+    starts = sum(path == 'proofs/start' for path, _, _ in calls)
+    assert student.get(path).status_code == 403
+    assert student.get(path, headers=old_read).status_code == 403
+    assert sum(path == 'proofs/start' for path, _, _ in calls) == starts
+    with app.app_context():
+        db.session.add(BattleGuardBinding(battle_id=UUID(battle), user_id=UUID(user['id']),
+            restriction_id='old-orphan', device_id='device-a', router_id='router-a', released=False))
+        db.session.commit()
+    response = student.post(f'/api/v1/battles/{battle}/queue/leave')
+    assert response.status_code == 200 and response.json['status'] == 'not_in_queue'
+    with app.app_context():
+        assert BattleGuardBinding.query.count() == 0
+    join(student)
+
+
+def test_old_tab_poll_does_not_cancel_explicit_reentry(fair):
+    _, student, _, battle, _, _ = fair
+    join(student)
+    student.post(f'/api/v1/battles/{battle}/queue/leave')
+    body = {'code': 'FAIR123'}
+    headers = proof_headers(student.post('/api/v1/battles/join', json=body))
+    assert student.get(f'/api/v1/battles/{battle}/queue').status_code == 403
+    assert student.post('/api/v1/battles/join', json=body, headers=headers).status_code == 200
+
+
+def test_rejected_unrelated_request_does_not_cancel_admission(fair):
+    _, student, _, battle, _, _ = fair
+    body = {'code': 'FAIR123'}
+    headers = proof_headers(student.post('/api/v1/battles/join', json=body))
+    assert student.post(f'/api/v1/battles/{battle}/queue/join', json={'code': 'WRONG'}).status_code == 403
+    assert student.post('/api/v1/battles/join', json=body, headers=headers).status_code == 200
+
+
+def test_crash_before_admit_leaves_only_cancellable_intent(app, fair, monkeypatch):
+    from app.extensions import db
+    from app.models import BattleGuardAttempt, BattleGuardBinding, QueueEntry
+    from app.services import invites_service, guard_service
+    _, student, _, _, calls, _ = fair
+    body = {'code': 'FAIR123'}
+    headers = proof_headers(student.post('/api/v1/battles/join', json=body))
+    class ProcessStopped(Exception):
+        pass
+    def crash(*args, **kwargs):
+        raise ProcessStopped()
+    with monkeypatch.context() as patch:
+        patch.setattr(invites_service, 'admit', crash)
+        with pytest.raises(ProcessStopped):
+            student.post('/api/v1/battles/join', json=body, headers=headers)
+    with app.app_context():
+        assert BattleGuardBinding.query.count() == QueueEntry.query.count() == 0
+        attempt = BattleGuardAttempt.query.one()
+        attempt.created_at = datetime.now(timezone.utc)-timedelta(seconds=61)
+        db.session.commit()
+        guard_service.flush_releases()
+        assert BattleGuardAttempt.query.count() == BattleGuardBinding.query.count() == 0
+    assert any(path == 'restrictions/sync' and 'restriction-one' in payload['release'] for path, _, payload in calls)
+    join(student)
+
+
+@pytest.mark.parametrize('action', ['leave', 'stop', 'finish'])
+def test_pending_admission_can_be_cancelled_before_binding_exists(app, fair, action):
+    from app.models import BattleGuardAttempt, BattleGuardBinding, QueueEntry
+    teacher, student, user, battle, calls, state = fair
+    if action == 'stop':
+        task = teacher.post('/api/v1/tasks', json={'title': 'A', 'statement_md': 'A', 'difficulty': 'easy',
+            'check_type': 'tests', 'config': {'tests': [{'input': '1', 'expected': '2'}]}}).json['id']
+        teacher.post(f'/api/v1/battles/{battle}/tasks/{task}')
+        assert teacher.post(f'/api/v1/battles/{battle}/start').status_code == 200
+    body = {'code': 'FAIR123'}
+    headers = proof_headers(student.post('/api/v1/battles/join', json=body))
+    state['pending'] = True
+    assert student.post('/api/v1/battles/join', json=body, headers=headers).json['error']['code'] == 'guard_restriction_pending'
+    if action == 'leave':
+        assert student.post(f'/api/v1/battles/{battle}/queue/leave').status_code == 200
+    else:
+        assert teacher.post(f'/api/v1/battles/{battle}/{action}').status_code == 200
+    assert any(path == 'restrictions/sync' and headers['X-Guard-Proofs'] in payload['release'] for path, _, payload in calls)
+    state['pending'] = False
+    assert student.post('/api/v1/battles/join', json=body, headers=headers).status_code >= 400
+    with app.app_context():
+        assert BattleGuardAttempt.query.count() == BattleGuardBinding.query.count() == QueueEntry.query.count() == 0
+
+
+@pytest.mark.parametrize('phase', ['proofs/start', 'proofs/consume'])
+def test_leave_cancels_an_inflight_guard_request(app, fair, monkeypatch, phase):
+    from app.models import BattleGuardAttempt, BattleGuardBinding, QueueEntry
+    from app.services import guard_client
+    teacher, student, user, battle, calls, state = fair
+    original = guard_client.call
+    def leave_before_response(path, actor_id=None, **payload):
+        result = original(path, actor_id, **payload)
+        if path == phase:
+            assert student.post(f'/api/v1/battles/{battle}/queue/leave').status_code == 200
+        return result
+    body = {'code': 'FAIR123'}
+    if phase == 'proofs/start':
+        monkeypatch.setattr(guard_client, 'call', leave_before_response)
+        assert student.post('/api/v1/battles/join', json=body).status_code == 409
+    else:
+        headers = proof_headers(student.post('/api/v1/battles/join', json=body))
+        monkeypatch.setattr(guard_client, 'call', leave_before_response)
+        assert student.post('/api/v1/battles/join', json=body, headers=headers).status_code == 409
+    with app.app_context():
+        assert BattleGuardAttempt.query.count() == BattleGuardBinding.query.count() == QueueEntry.query.count() == 0
