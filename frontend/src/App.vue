@@ -62,6 +62,7 @@
               :section="String(route.query.view || 'overview')"
               @update:section="setTeacherSection"
               :refresh-key="reportVersion"
+              :effects="effectsEnabled"
               :cooperative-live-state="cooperativeLiveState"
               :cooperative-refresh-key="cooperativeRefreshKey"
               :me-id="me.id"
@@ -307,13 +308,17 @@ const submitForm = reactive({ language: 'python', source_code: 'print("hello")' 
 const SUBMIT_DRAFT_STORAGE_PREFIX = 'gcb:submit-draft:v1'
 const DEFAULT_ROOM_SOURCE_CODE = ''
 const draftRoomId = ref(null)
+let starterInitializedRoomId = null
+let editedDraftRoomId = null
 const packageForm = reactive({ name: '', description: '' })
 const packageTaskForm = reactive({
   title: '',
   statement_md: '',
   difficulty: 'easy',
   check_type: 'tests',
-  tests_json: '[]'
+  tests_json: '[]',
+  starter_code: {},
+  languages: ['python','cpp']
 })
 
 const toast = reactive({ text: '', kind: 'info', stamp: 0 })
@@ -759,14 +764,15 @@ function applyDraftForRoom(roomId) {
     return
   }
   const stored = readRoomDraft(roomId)
-  submitForm.language = stored?.language || 'python'
-  submitForm.source_code = stored?.source_code ?? defaultSourceCode(submitForm.language)
+  submitForm.language = stored?.language || roomData.task?.languages?.[0] || 'python'
+  submitForm.source_code = stored?.source_code ?? defaultSourceCode(submitForm.language, roomData.task)
   draftStatus.value = stored ? 'Черновик восстановлен' : 'Автосохранение на устройстве'
   draftRoomId.value = String(roomId)
   canRestoreDraft.value = Boolean(stored?.backup)
 }
 
 function updateSubmitCode(nextCode) {
+  editedDraftRoomId = myRoom.room_id
   submitForm.source_code = nextCode
   if (myRoom.room_id) {
     writeRoomDraft(myRoom.room_id, submitForm.source_code)
@@ -776,10 +782,11 @@ function updateSubmitCode(nextCode) {
 function updateSubmitLanguage(language) {
   if(roomData.task?.languages?.length&&!roomData.task.languages.includes(language))return
   if (!['python', 'cpp'].includes(language) || language === submitForm.language) return
+  editedDraftRoomId = myRoom.room_id
   if (myRoom.room_id) writeRoomDraft(myRoom.room_id, submitForm.source_code)
   const stored = readRoomDraft(myRoom.room_id)
   submitForm.language = language
-  submitForm.source_code = stored?.drafts?.[language] ?? defaultSourceCode(language)
+  submitForm.source_code = stored?.drafts?.[language] ?? defaultSourceCode(language, roomData.task)
   if (myRoom.room_id) writeRoomDraft(myRoom.room_id, submitForm.source_code)
 }
 
@@ -848,6 +855,8 @@ function geekclassLogin() {
 async function logout() {
   await api.post('/auth/logout')
   sessionEpoch += 1
+  starterInitializedRoomId = null
+  editedDraftRoomId = null
   lastResult.value = null
   dataError.value = ''
   me.value = null
@@ -1158,6 +1167,10 @@ async function loadCurrentRoom() {
   roomData.status = roomRes.data.status
   roomData.participants = roomRes.data.participants || []
   roomData.task = roomRes.data.task || null
+  if (starterInitializedRoomId !== roomId) {
+    if (editedDraftRoomId !== roomId) applyDraftForRoom(roomId)
+    starterInitializedRoomId = roomId
+  }
   if(roomData.task?.languages?.length&&!roomData.task.languages.includes(submitForm.language))updateSubmitLanguage(roomData.task.languages[0])
   roomData.leader = roomRes.data.leader || null
   roomData.round = roomRes.data.round || null
@@ -1360,6 +1373,8 @@ function resetPackageTaskForm() {
   packageTaskForm.difficulty = 'easy'
   packageTaskForm.check_type = 'tests'
   packageTaskForm.tests_json = '[]'
+  packageTaskForm.starter_code = {}
+  packageTaskForm.languages = ['python','cpp']
 }
 
 async function createTaskInSelectedPackage() {
@@ -1381,6 +1396,7 @@ async function createTaskInSelectedPackage() {
   await api.post(`/task-packages/${selectedTaskPackageId.value}/tasks`, {
     title,
     statement_md: statement,
+    starter_code: packageTaskForm.starter_code,
     difficulty: packageTaskForm.difficulty,
     check_type: packageTaskForm.check_type,
     config: { tests }
@@ -1393,6 +1409,8 @@ async function createTaskInSelectedPackage() {
 
 function selectPackageTask(task) {
   selectedPackageTaskId.value = task.id
+  packageTaskForm.starter_code = {...task.starter_code}
+  packageTaskForm.languages = task.languages || ['python','cpp']
   packageTaskForm.title = task.title
   packageTaskForm.statement_md = task.statement_md
   packageTaskForm.difficulty = task.difficulty
@@ -1421,6 +1439,7 @@ async function saveSelectedPackageTask() {
     await api.patch(`/task-packages/${packageId}/tasks/${taskId}`, {
       title: packageTaskForm.title,
       statement_md: packageTaskForm.statement_md,
+      starter_code: packageTaskForm.starter_code,
       difficulty: packageTaskForm.difficulty,
       check_type: packageTaskForm.check_type,
       config: { ...selectedPackageTask.value?.config, tests }
@@ -1562,6 +1581,8 @@ watch(
     const prevId = prevRoomId ? String(prevRoomId) : null
     if (!nextId) {
       draftRoomId.value = null
+      starterInitializedRoomId = null
+      editedDraftRoomId = null
       return
     }
     if (nextId === prevId && draftRoomId.value === nextId) {

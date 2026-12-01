@@ -35,131 +35,131 @@
     {
       "task": "cooperative-2026/grade10_signals/01_window",
       "tests": 8,
-      "max_seconds": 0.0536,
-      "total_seconds": 0.327
+      "max_seconds": 0.0389,
+      "total_seconds": 0.2531
     },
     {
       "task": "cooperative-2026/grade10_signals/02_hamming",
       "tests": 8,
-      "max_seconds": 0.0524,
-      "total_seconds": 0.3171
+      "max_seconds": 0.0407,
+      "total_seconds": 0.2529
     },
     {
       "task": "cooperative-2026/grade10_signals/03_median",
       "tests": 8,
-      "max_seconds": 0.0449,
-      "total_seconds": 0.2994
+      "max_seconds": 0.0319,
+      "total_seconds": 0.2485
     },
     {
       "task": "cooperative-2026/grade10_signals/04_checksum",
       "tests": 8,
-      "max_seconds": 0.0631,
-      "total_seconds": 0.3403
+      "max_seconds": 0.0446,
+      "total_seconds": 0.2528
     },
     {
       "task": "cooperative-2026/grade10_signals/05_spikes",
       "tests": 8,
-      "max_seconds": 0.0769,
-      "total_seconds": 0.3504
+      "max_seconds": 0.0556,
+      "total_seconds": 0.2587
     },
     {
       "task": "cooperative-2026/grade10_signals/06_commands",
       "tests": 8,
-      "max_seconds": 0.0546,
-      "total_seconds": 0.3394
+      "max_seconds": 0.0352,
+      "total_seconds": 0.2425
     },
     {
       "task": "cooperative-2026/grade10_signals/07_units",
       "tests": 8,
-      "max_seconds": 0.0678,
-      "total_seconds": 0.3138
+      "max_seconds": 0.0617,
+      "total_seconds": 0.2773
     },
     {
       "task": "cooperative-2026/grade10_signals/08_erasure",
       "tests": 8,
-      "max_seconds": 0.0609,
-      "total_seconds": 0.3255
+      "max_seconds": 0.0465,
+      "total_seconds": 0.2583
     },
     {
       "task": "cooperative-2026/grade10_signals/09_two_windows",
       "tests": 8,
-      "max_seconds": 0.0706,
-      "total_seconds": 0.3286
+      "max_seconds": 0.0634,
+      "total_seconds": 0.3043
     },
     {
       "task": "cooperative-2026/grade10_signals/10_reference_frame",
       "tests": 8,
-      "max_seconds": 0.0711,
-      "total_seconds": 0.2765
+      "max_seconds": 0.0706,
+      "total_seconds": 0.2785
     },
     {
       "task": "cooperative-2026/grade10_signals/11_calibration",
       "tests": 8,
-      "max_seconds": 0.0371,
-      "total_seconds": 0.2362
+      "max_seconds": 0.0384,
+      "total_seconds": 0.2449
     },
     {
       "task": "cooperative-2026/grade10_signals/12_rescue",
       "tests": 8,
       "max_seconds": 0.0459,
-      "total_seconds": 0.2466
+      "total_seconds": 0.2519
     },
     {
       "task": "cooperative-2026/grade8_algorithms/01_kits",
       "tests": 8,
-      "max_seconds": 0.5737,
-      "total_seconds": 0.6495
+      "max_seconds": 0.3389,
+      "total_seconds": 0.4235
     },
     {
       "task": "cooperative-2026/grade8_algorithms/02_alarms",
       "tests": 8,
-      "max_seconds": 0.1884,
-      "total_seconds": 0.2661
+      "max_seconds": 0.3021,
+      "total_seconds": 0.3853
     },
     {
       "task": "cooperative-2026/grade8_algorithms/03_antenna",
       "tests": 8,
-      "max_seconds": 0.1806,
-      "total_seconds": 0.2054
+      "max_seconds": 0.3057,
+      "total_seconds": 0.3255
     },
     {
       "task": "cooperative-2026/grade8_algorithms/04_energy",
       "tests": 8,
-      "max_seconds": 0.1837,
-      "total_seconds": 0.373
+      "max_seconds": 0.311,
+      "total_seconds": 0.4953
     },
     {
       "task": "cooperative-2026/grade8_algorithms/05_radio",
       "tests": 8,
-      "max_seconds": 0.1808,
-      "total_seconds": 0.3014
+      "max_seconds": 0.2856,
+      "total_seconds": 0.4041
     },
     {
       "task": "cooperative-2026/grade8_algorithms/06_bridge",
       "tests": 8,
-      "max_seconds": 0.1923,
-      "total_seconds": 0.2214
+      "max_seconds": 0.3028,
+      "total_seconds": 0.3245
     },
     {
       "task": "cooperative-2026/grade8_algorithms/07_all_types",
       "tests": 8,
-      "max_seconds": 0.1852,
-      "total_seconds": 0.2622
+      "max_seconds": 0.4364,
+      "total_seconds": 0.5164
     },
     {
       "task": "cooperative-2026/grade8_algorithms/08_shipments",
       "tests": 8,
-      "max_seconds": 0.1945,
-      "total_seconds": 0.2731
+      "max_seconds": 0.2953,
+      "total_seconds": 0.3749
     },
     {
       "task": "cooperative-2026/grade8_algorithms/09_quotes",
       "tests": 8,
-      "max_seconds": 0.2484,
-      "total_seconds": 0.2894
+      "max_seconds": 0.2999,
+      "total_seconds": 0.3447
     }
   ],
-  "max_case_seconds": 0.5737,
-  "total_execution_seconds": 6.5423,
+  "max_case_seconds": 0.4364,
+  "total_execution_seconds": 6.7179,
   "scope": "Локальные процессы и SQLite; рабочая БД, GeekExecutor и внешние сервисы не вызываются."
 }

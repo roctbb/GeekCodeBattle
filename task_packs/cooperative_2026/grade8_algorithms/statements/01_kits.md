@@ -47,35 +47,4 @@
 0
 ```
 
-## Шаблон решения
-
-Скопируйте полную программу в редактор и заполните функцию с `TODO`. Чтение и вывод уже готовы. Можно отправить и собственную полную программу.
-
-```cpp
-#include <iostream>
-#include <cstring>
-#include <stdexcept>
-#include <algorithm>
-using namespace std;
-
-const int MAX_N = 100000;
-
-int kinds[MAX_N];
-int frequency[MAX_N + 1] = {};
-
-int max_kits(const int kinds[], int n, int k) {
-    // TODO: Посчитайте детали каждого типа в frequency и найдите число комплектов.
-    throw logic_error("Заполните функцию");
-}
-
-int main() {
-    ios::sync_with_stdio(false);
-    cin.tie(nullptr);
-    int n, k;
-    cin >> n >> k;
-    for (int i = 0; i < n; ++i) cin >> kinds[i];
-    cout << max_kits(kinds, n, k) << '\n';
-}
-```
-
 Для зачёта требуется пройти все 8 тестов: 6 открытых и 2 скрытых. Лимиты: 3 секунды и 256 МиБ на тест. Выводите только ответ.

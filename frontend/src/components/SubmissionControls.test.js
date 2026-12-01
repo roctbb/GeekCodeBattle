@@ -44,3 +44,13 @@ it('offers only a full submission and blocks it while checking, offline or empty
   }
   expect(wrapper.emitted('submit')).toHaveLength(1)
 })
+
+it('shows skipped tests without marking them failed or revealing hidden fixtures',async()=>{
+  wrapper=mount(SubmissionControls,{props:{...props,submission:{id:'s',verdict:'wrong_answer',source_code:'print(2)',tests_passed:0,tests_total:2,tests:[
+    {number:1,hidden:false,passed:false,input:'1',expected:'2',actual:'3'},
+    {number:2,hidden:true,passed:null,verdict:'skipped',input:'SECRET_INPUT'}]}}})
+  await wrapper.get('.submission-pipeline button').trigger('click')
+  expect(wrapper.text()).toContain('Не проверялось')
+  expect(wrapper.text()).not.toContain('SECRET')
+  expect(wrapper.findAll('.report-fail')).toHaveLength(1)
+})

@@ -103,7 +103,9 @@ it('shows who solved each task without marking another player’s task as mine',
   snapshot.tasks[0].solved_by=[{user_id:'v',name:'Аня'}]
   await open()
   const task=wrapper.findAll('.coop-task')[0]
-  expect(task.text()).toContain('Решили: Аня')
+  expect(task.get('.coop-solvers').attributes('title')).toBe('Аня')
+  expect(task.get('.coop-solvers').attributes('aria-label')).toBe('Решили: Аня')
+  expect(task.text()).not.toContain('Аня')
   expect(task.classes()).not.toContain('solved')
   await task.trigger('click');await flushPromises()
   await wrapper.get('textarea').setValue('print(1)')
@@ -143,4 +145,33 @@ it('lets the teacher revive a defeated colony and change both timers',async()=>{
   const pause=wrapper.get('input[aria-label="Перерыв между волнами в секундах"]')
   await pause.setValue('120');await flushPromises()
   expect(api.post).toHaveBeenCalledWith('/battles/b/cooperative/waves/timing',{pause_seconds:120})
+  expect(pause.attributes('max')).toBe('600')
+  await pause.setValue('480');await flushPromises()
+  expect(api.post).toHaveBeenCalledWith('/battles/b/cooperative/waves/timing',{pause_seconds:480})
+  const difficulty=wrapper.get('input[aria-label="Сила следующей волны в процентах"]')
+  await difficulty.setValue('200');await flushPromises()
+  expect(api.post).toHaveBeenCalledWith('/battles/b/cooperative/waves/difficulty',{percent:200})
+  expect(wrapper.find('[role=tablist]').exists()).toBe(false)
+  await wrapper.setProps({view:'leaders'});await flushPromises()
+  expect(wrapper.find('.coop-leaderboard').exists()).toBe(true)
+  await wrapper.setProps({view:'game'});await flushPromises()
+  expect(wrapper.findComponent(Field).exists()).toBe(true)
+})
+
+
+it('seeds each task and language from its starter and preserves an explicitly empty draft',async()=>{
+  snapshot.tasks[0].starter_code={python:'# TODO python',cpp:'// TODO cpp'}
+  snapshot.tasks[1].starter_code={python:'# TODO hard'}
+  await open();await wrapper.findAll('.coop-task')[0].trigger('click');await flushPromises()
+  expect(wrapper.get('textarea').element.value).toBe('# TODO python')
+  await wrapper.get('textarea').setValue('my solution')
+  await wrapper.get('.coop-language select').setValue('cpp')
+  expect(wrapper.get('textarea').element.value).toBe('// TODO cpp')
+  await wrapper.get('.coop-language select').setValue('python')
+  expect(wrapper.get('textarea').element.value).toBe('my solution')
+  await wrapper.get('.coop-solve-toolbar select').setValue('b');await flushPromises()
+  expect(wrapper.get('textarea').element.value).toBe('# TODO hard')
+  await wrapper.get('textarea').setValue('')
+  await wrapper.setProps({refreshKey:3});await flushPromises()
+  expect(wrapper.get('textarea').element.value).toBe('')
 })

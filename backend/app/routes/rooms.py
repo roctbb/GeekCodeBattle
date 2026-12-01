@@ -20,6 +20,7 @@ from ..services.checker_feedback import (submission_test_counts, submission_verd
 from ..extensions import db
 from ..models import CodeRun, Match, QueueEntry
 from ..services.rooms_service import _as_utc
+from ..services.task_starters import for_match as starters_for_match
 
 
 rooms_bp = Blueprint("rooms", __name__, url_prefix="/api/v1")
@@ -310,6 +311,7 @@ def get_room(room_id):
                 "check_type": task.check_type,
                 "difficulty": task.difficulty,
                 "languages": for_match(match),
+                "starter_code": starters_for_match(match, task),
                 "public_tests": public_tests,
             }
             if task and not preparing

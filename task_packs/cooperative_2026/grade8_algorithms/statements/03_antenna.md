@@ -46,27 +46,4 @@
 1
 ```
 
-## Шаблон решения
-
-Скопируйте полную программу в редактор и заполните функцию с `TODO`. Чтение и вывод уже готовы. Можно отправить и собственную полную программу.
-
-```cpp
-#include <iostream>
-#include <cstring>
-#include <stdexcept>
-#include <algorithm>
-using namespace std;
-
-long long count_parts(long long length, long long limit) {
-    // TODO: Опишите базовый случай и сложите результаты двух рекурсивных вызовов.
-    throw logic_error("Заполните функцию");
-}
-
-int main() {
-    long long n, k;
-    cin >> n >> k;
-    cout << count_parts(n, k) << '\n';
-}
-```
-
 Для зачёта требуется пройти все 8 тестов: 6 открытых и 2 скрытых. Лимиты: 3 секунды и 256 МиБ на тест. Выводите только ответ.

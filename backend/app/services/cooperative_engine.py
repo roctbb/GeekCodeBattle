@@ -11,6 +11,8 @@ TYPES = {
 LEVELS = {'easy': 1, 'medium': 2, 'hard': 3}
 COUNTDOWN = 180
 INTERMISSION = 20
+BARRIER_HEALTH = 300
+ENEMY_ATTACK = {'crawler': 8, 'runner': 5, 'heavy': 20}
 FINAL_PHASES = {'won', 'lost', 'stopped'}
 
 
@@ -51,14 +53,19 @@ def game_map(task_count=0, players=6):
 
 
 def new_world(players, duration, task_count=0):
+    terrain = game_map(task_count, players)
+    barriers = [{'id': f'{lane}-{index}', 'lane': lane,
+                 'distance': round((len(path) - 1) * fraction), 'hp': BARRIER_HEALTH, 'max_hp': BARRIER_HEALTH}
+                for lane, path in enumerate(terrain['paths']) for index, fraction in enumerate((.32, .68))]
     return {
         'version': 2, 'balance': 'natural-v2', 'opening': OPENING,
         'preparation_seconds': COUNTDOWN, 'wave_pause_seconds': 60,
+        'difficulty_percent': 100,
         'preparation_required': min(2, max(1, players)), 'ready_players': 0,
         'next_wave_lanes': [0], 'tower_types': deepcopy(TYPES),
         'revision': 0, 'time': 0., 'phase': 'preparing', 'wave': 0,
         'players_at_start': max(1, players), 'duration': duration,
-        'base_hp': 100, **game_map(task_count, players),
+        'base_hp': 100, **terrain, 'barriers': barriers,
         'towers': [], 'enemies': [], 'projectiles': [], 'effects': [],
         'sequence': 0, 'kills': 0, 'started_at': None, 'ends_at': None,
         'next_wave_at': None, 'spawn_at': 0., 'spawned': 0, 'quota': 0,
@@ -101,7 +108,11 @@ def start_wave(world):
         world['ends_at'] = world['time'] + world['duration']
     world['phase'] = 'wave'
     world['wave_started_at'] = world['time']
-    world['wave_health'] = wave_plan(world)
+    health = wave_plan(world)
+    world['wave_difficulty_percent'] = world.get('difficulty_percent', 100)
+    # Keep automatic pace/budget calibration separate from a teacher's override.
+    # This array freezes every unit, including monsters that have not spawned yet.
+    world['wave_health'] = [max(1, round(hp * world['wave_difficulty_percent'] / 100)) for hp in health]
     world['wave'] += 1
     world['wave_lanes'] = wave_lanes(world, world['wave'])
     world['next_wave_lanes'] = wave_lanes(world, world['wave'] + 1)
@@ -181,7 +192,8 @@ def shoot(world, tower, target):
         effect(world, 'pulse', target['x'], target['y'], from_x=ox, from_y=oy)
     if shot['kind'] == 'plasma':
         shot['duration'] = .58 + hypot(target['x'] - tower['x'], target['y'] - tower['y']) * .055
-        shot['to_x'], shot['to_y'], _ = position(world, target, target['distance'] + target['speed'] * shot['duration'] * .86)
+        speed = 0 if target.get('blocked') else target['speed']
+        shot['to_x'], shot['to_y'], _ = position(world, target, target['distance'] + speed * shot['duration'] * .86)
     world['projectiles'].append(shot)
 
 
@@ -211,10 +223,24 @@ def step(world, dt):
         return
     while world['spawned'] < world['quota'] and now >= world['spawn_at']:
         spawn(world)
+    barriers = sorted(world.get('barriers', []), key=lambda b: b['distance'])
     for enemy in world['enemies']:
         if enemy['hp'] <= 0:
             continue
-        enemy['distance'] += enemy['speed'] * dt
+        enemy['blocked'] = False
+        distance = enemy['distance'] + enemy['speed'] * dt
+        barrier = next((b for b in barriers
+                        if b['lane'] == enemy['lane'] and b['hp'] > 0 and b['distance'] >= enemy['distance']), None)
+        if barrier and distance >= barrier['distance'] - .65:
+            distance = max(enemy['distance'], barrier['distance'] - .65)
+            enemy['blocked'] = True
+            if now >= enemy.get('attack_ready_at', 0):
+                barrier['hp'] = max(0, barrier['hp'] - ENEMY_ATTACK[enemy['kind']])
+                enemy['attack_ready_at'] = now + 1
+                barrier['hit_at'] = now
+                px, py = world['paths'][barrier['lane']][barrier['distance']]
+                effect(world, 'shatter' if barrier['hp'] == 0 else 'spark', px, py)
+        enemy['distance'] = distance
         enemy['x'], enemy['y'], enemy['angle'] = position(world, enemy)
         if enemy['distance'] >= len(world['paths'][enemy['lane']]) - 1:
             enemy['hp'] = 0

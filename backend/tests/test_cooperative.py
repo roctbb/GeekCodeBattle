@@ -519,6 +519,7 @@ def test_teacher_can_heal_and_revive_defeat_without_resetting_progress(app):
         game = db.session.get(CooperativeGame, UUID(bid))
         world = deepcopy(game.world)
         world.update(phase='lost', base_hp=0, wave=1, started_at=0., ends_at=300., quota=4, spawned=4)
+        world['barriers'][0]['hp'] = 0
         game.world = world
         db.session.add(BattleGuardBinding(battle_id=UUID(bid), user_id=UUID(students[0][1]['id']),
             restriction_id=lease, device_id=str(uuid4()), router_id=str(uuid4()), released=False))
@@ -533,6 +534,7 @@ def test_teacher_can_heal_and_revive_defeat_without_resetting_progress(app):
     assert state['status'] == 'stopped' and state['world']['phase'] == 'wave'
     assert state['world']['base_hp'] == 100 and len(state['world']['towers']) == 1
     assert state['world']['wave'] == 1 and state['participants'][0]['solved'] == 1
+    assert state['world']['barriers'][0]['hp'] == 0
     assert lease in released
     with app.app_context():
         battle = db.session.get(Battle, UUID(bid))
@@ -580,9 +582,10 @@ def test_teacher_can_adjust_preparation_and_current_or_future_intermission(app):
     teacher, bid, tasks, students = setup_game(app)
     route = f'/api/v1/battles/{bid}/cooperative/waves/timing'
     assert students[0][0].post(route, json={'pause_seconds': 120}).status_code == 403
-    for data in ({}, {'pause_seconds': True}, {'pause_seconds': 19}, {'pause_seconds': 181},
+    for data in ({}, {'pause_seconds': True}, {'pause_seconds': 19}, {'pause_seconds': 601},
                  {'preparation_seconds': 601}, {'preparation_seconds': 29}):
         assert teacher.post(route, json=data).status_code == 400
+    assert teacher.post(route, json={'pause_seconds': 600}).json['world']['wave_pause_seconds'] == 600
     assert teacher.post(route, json={'pause_seconds': 120, 'preparation_seconds': 300}).status_code == 200
     accept(app, students[0][0], bid, tasks[0])
     accept(app, students[1][0], bid, tasks[0])
@@ -693,3 +696,93 @@ def test_practice_never_earns_a_tower_and_keeps_its_label_after_revival(app, rev
     with app.app_context():
         assert db.session.get(Submission, UUID(clone_id)).cooperative_practice
         assert CooperativeReward.query.count() == 0
+
+
+
+def test_teacher_difficulty_scales_only_future_waves_and_keeps_automatic_budget(app):
+    from app.extensions import db
+    from app.models import CooperativeGame
+    teacher, bid, _, students = setup_game(app)
+    route = f'/api/v1/battles/{bid}/cooperative'
+    assert students[0][0].post(route+'/waves/difficulty', json={'percent': 50}).status_code == 403
+    for value in (None, True, 24, 301, '50', 50.5):
+        assert teacher.post(route+'/waves/difficulty', json={'percent': value}).status_code == 400
+    current = teacher.post(route+'/waves/start').json['world']
+    assert current['wave_difficulty_percent'] == 100
+    changed = teacher.post(route+'/waves/difficulty', json={'percent': 25}).json['world']
+    assert changed['wave_health'] == current['wave_health']
+    assert changed['wave_units'] == current['wave_units']
+    assert changed['wave_difficulty_percent'] == 100
+    assert students[0][0].get(route).json['world']['difficulty_percent'] == 25
+    with app.app_context():
+        game = db.session.get(CooperativeGame, UUID(bid))
+        game.world = {**game.world, 'phase': 'intermission', 'enemies': [], 'spawned': game.world['quota'], 'next_wave_at': game.world['time']+60}
+        db.session.commit()
+    next_wave = teacher.post(route+'/waves/start').json['world']
+    assert next_wave['wave'] == 2 and next_wave['wave_difficulty_percent'] == 25
+    assert sum(next_wave['wave_health']) == 60
+    assert next_wave['adaptive']['wave_budget'] == 240
+    # The unspawned monsters in this wave also keep the frozen 25% health.
+    from app.services import cooperative_engine as engine
+    before = next_wave['wave_health'][:]
+    next_wave['difficulty_percent'] = 300
+    next_wave['enemies'] = []; next_wave['spawned'] = 0
+    for _ in range(next_wave['quota']):
+        engine.spawn(next_wave)
+    assert [enemy['hp'] for enemy in next_wave['enemies']] == before
+    teacher.post(f'/api/v1/battles/{bid}/finish')
+    assert teacher.post(route+'/waves/difficulty', json={'percent': 200}).status_code == 409
+
+
+@pytest.mark.parametrize('lane', [0, 1, 2])
+def test_two_starting_barriers_stop_monsters_until_destroyed_and_survive_save(lane):
+    import json
+    from app.services import cooperative_engine as engine
+    world = engine.new_world(6, 300)
+    assert len(world['barriers']) == 6
+    first, second = [b for b in world['barriers'] if b['lane'] == lane]
+    assert 0 < first['distance'] < second['distance'] < len(world['paths'][lane])-1
+    engine.start_wave(world)
+    world['spawned'] = world['quota']
+    enemy = dict(id=100, lane=lane, distance=first['distance']-1., speed=1., kind='heavy', hp=500,
+                 max_hp=500, x=0., y=0., angle=0., hit_at=-10)
+    world['enemies'] = [enemy]
+    engine.advance(world, 1)
+    assert enemy['blocked'] and enemy['distance'] == pytest.approx(first['distance']-.65)
+    assert first['hp'] == 280 and second['hp'] == 300 and world['base_hp'] == 100
+    # Persistence keeps the same damaged objects; a new wave does not replenish them.
+    saved = json.loads(json.dumps(world))
+    assert saved['barriers'] == world['barriers']
+    first['hp'] = 20
+    enemy['attack_ready_at'] = world['time']
+    engine.advance(world, .1)
+    assert first['hp'] == 0
+    engine.advance(world, .2)
+    assert enemy['distance'] > first['distance']-.65
+    enemy['distance'] = second['distance']-1.
+    engine.advance(world, 1)
+    assert enemy['blocked'] and second['hp'] == 280
+    second['hp'] = 20
+    enemy['attack_ready_at'] = world['time']
+    engine.advance(world, .1)
+    assert second['hp'] == 0
+    engine.advance(world, 50)
+    assert world['base_hp'] == 90  # Only after passing both barricades.
+    engine.start_wave(world)
+    assert first['hp'] == second['hp'] == 0
+
+
+def test_towers_can_kill_blocked_monsters_without_barricade_damage_scoring():
+    from app.services import cooperative_engine as engine
+    world = engine.new_world(6, 300)
+    engine.start_wave(world)
+    world['spawned'] = world['quota']
+    barrier = world['barriers'][0]
+    enemy = dict(id=100, lane=0, distance=barrier['distance']-.7, speed=1., kind='crawler', hp=40,
+                 max_hp=40, x=0., y=0., angle=0., hit_at=-10)
+    world['enemies'] = [enemy]
+    world['towers'] = [dict(id='tower', owner_id='u', x=6, y=2, type='rapid', level=1, damage=0, ready_at=0)]
+    engine.advance(world, 8)
+    assert not world['enemies'] and world['base_hp'] == 100
+    assert world['towers'][0]['damage'] == 40
+    assert 0 < barrier['hp'] < barrier['max_hp']

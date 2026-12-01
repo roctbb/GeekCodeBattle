@@ -52,21 +52,4 @@
 1 1 9
 ```
 
-## Шаблон решения
-
-Скопируйте полную программу в редактор и заполните функцию с `TODO`. Чтение и вывод уже готовы. Можно отправить и собственную полную программу.
-
-```python
-def restore_units(calibration, lengths):
-    # TODO: Верните ширину единицы и список восстановленных длительностей.
-    raise NotImplementedError("Заполните функцию")
-
-n = int(input())
-calibration = list(map(int, input().split()))
-lengths = list(map(int, input().split()))
-width, units = restore_units(calibration, lengths)
-print(width)
-print(*units)
-```
-
 Для зачёта требуется пройти все 8 тестов: 6 открытых и 2 скрытых. Лимиты: 3 секунды и 256 МиБ на тест. Выводите только ответ.

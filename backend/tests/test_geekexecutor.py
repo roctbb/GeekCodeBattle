@@ -2,10 +2,31 @@ from hashlib import sha256
 import json
 import time
 from uuid import UUID
+from types import SimpleNamespace
 
 import jwt
+import pytest
+from werkzeug.exceptions import UnprocessableEntity
 
 from test_reliability import setup_room
+
+
+def test_io_report_keeps_skipped_counts_and_does_not_publish_hidden_data(app):
+    from app.services.geekexecutor import feedback
+    run = SimpleNamespace(id='run', snapshot=dict(task=dict(check_type='tests', points=3, test_config=dict(tests=[
+        dict(is_public=False), dict(is_public=True), dict(is_public=True)]))))
+    result = dict(execution_id='run', state='partially done', points=0, comment='unused', report=dict(total=3, passed=0, tests=[
+        dict(number=1, verdict='skipped', actual=dict(type='inline', text='SECRET OUTPUT')),
+        dict(number=2, verdict='wrong_answer'), dict(number=3, verdict='skipped')]))
+    with app.app_context():
+        payload = feedback(run, result)
+        assert payload['tests_passed'] == 0 and payload['tests_total'] == 3
+        assert payload['visible_tests_total'] == 2 and payload['hidden_tests_total'] == 1
+        assert payload['details'] == [dict(ok=None, verdict='skipped'), dict(ok=False, verdict='wrong_answer'), dict(ok=None, verdict='skipped')]
+        assert 'SECRET' not in json.dumps(payload)
+        result.pop('report')
+        result['statistics'] = dict(tests_passed=0, tests_total=3)
+        with pytest.raises(UnprocessableEntity): feedback(run, result)
 
 
 def test_executor_submissions_grade_once_and_practice_stays_private(app, monkeypatch):
@@ -62,6 +83,10 @@ def test_executor_submissions_grade_once_and_practice_stays_private(app, monkeyp
         assert snapshot["execution_id"] == snapshot["submission_id"] == ident
         maximum = 1 if practice else 2
         assert snapshot["task"]["points"] == maximum
+        assert snapshot['task']['test_mode'] == 'io'
+        assert snapshot['task']['test_config']['comparison'] == 'trimmed'
+        assert snapshot['task']['test_config']['tests'][0]['output']['text'] == '4'
+        assert snapshot['task']['test_config']['tests'][0]['is_public'] is True
         assert ("private value" in json.dumps(snapshot)) == (not practice)
         event = dict(execution_id=ident, sequence=2, phase='testing', completed=0, total=maximum,
                      message='private diagnostic must not be public')
@@ -76,13 +101,11 @@ def test_executor_submissions_grade_once_and_practice_stays_private(app, monkeyp
             assert progress == {k: event[k] for k in ('execution_id', 'sequence', 'phase', 'completed', 'total')}
         if practice:
             assert player.get(path + '/runs/' + ident).json['execution_progress']['phase'] == 'testing'
-        details = [{"ok": True, "got": {"text": "4", "type": "inline", "bytes": 1, "sha256": sha256(b"4").hexdigest()}}]
+        details = [{"number": 1, "verdict": "passed", "actual": {"text": "4", "type": "inline", "bytes": 1, "sha256": sha256(b"4").hexdigest()}}]
         if not practice:
-            details.append({"ok": True, "got": {"text": "private output", "type": "inline"}})
+            details.append({"number": 2, "verdict": "passed", "actual": {"text": "private output", "type": "inline"}})
         result = dict(execution_id=ident, state="done", points=maximum, comment="OK",
-                      statistics=dict(details=details, tests_passed=maximum, tests_total=maximum,
-                                      visible_tests_total=1, visible_tests_passed=1,
-                                      hidden_tests_total=maximum-1, hidden_tests_passed=maximum-1))
+                      report=dict(tests=details, passed=maximum, total=maximum))
         assert call("POST", api + "/result", "execution-result", result, body_override=b"{}").status_code == 401
         legacy = "/api/v1/integrations/geekpaste/" + ("run-callback" if practice else "callback")
         assert teacher.post(legacy, json={"callback_id": ident}).status_code == 403

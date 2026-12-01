@@ -56,7 +56,8 @@ def verify_files(grade, module):
         assert (folder/'starters'/f'{key}.{extension}').read_text() == spec['starter']
         assert (folder/'solutions'/f'{key}.{extension}').read_text() == spec['solution']
         assert (folder/'statements'/f'{key}.md').read_text() == '# '+spec['title']+'\n\n'+row['statement_md']
-        assert spec['starter'].rstrip() in row['statement_md'] and 'TODO' in spec['starter']
+        assert row['starter_code'] == {spec['language']:spec['starter']} and 'TODO' in spec['starter']
+        assert '## Шаблон решения' not in row['statement_md']
         assert row['languages'] == ['python' if grade == 10 else 'cpp']
     with ZipFile(folder/'student.zip') as archive:
         names = archive.namelist()
@@ -117,7 +118,7 @@ def verify_import(packages, directory):
         saved = {t['config']['pack_task_id']: t for t in exported.json['tasks']}
         for row in payload['tasks']:
             same = saved[row['config']['pack_task_id']]
-            assert all(same[k] == row[k] for k in ('title', 'statement_md', 'difficulty', 'languages', 'check_type'))
+            assert all(same[k] == row[k] for k in ('title', 'statement_md', 'difficulty', 'languages', 'check_type', 'starter_code'))
             assert {k: v for k, v in same['config'].items() if k != '_package'} == row['config']
             assert same['config']['_package'] == {k: payload[k] for k in ('name', 'description', 'version', 'languages')}
         battle_response = teacher.post('/api/v1/battles', json=dict(title=module.TITLE, mode='cooperative', duration_seconds=1800, package_ids=[package_id]))
@@ -134,7 +135,8 @@ def verify_import(packages, directory):
         for task in state.json['tasks']:
             assert len(task['public_tests']) == 6 and task['languages'] == payload['languages']
             assert 'config' not in task and 'tests' not in task
-            assert 'TODO' in task['statement_md']
+            assert 'TODO' in task['starter_code'][payload['languages'][0]]
+            assert '## Шаблон решения' not in task['statement_md']
         assert sorted(t['level'] for t in state.json['tasks']) == sorted([1, 2, 3]*(4 if grade == 10 else 3))
         assert student.post('/api/v1/task-packages/import', json=payload).status_code == 403
         imported.append(dict(grade=grade, tasks=len(payload['tasks']), exported=True, cooperative_start=True,

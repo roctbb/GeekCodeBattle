@@ -6,6 +6,7 @@ from ..api.validators import VALID_CHECK_TYPES, VALID_DIFFICULTIES
 from ..auth import login_required, role_required
 from ..services import tasks_service
 from ..services.task_languages import normalize, for_task
+from ..services.task_starters import normalize as normalize_starters, for_task as starters_for_task
 
 
 tasks_bp = Blueprint("tasks", __name__, url_prefix="/api/v1")
@@ -15,6 +16,11 @@ tasks_bp = Blueprint("tasks", __name__, url_prefix="/api/v1")
 def validate_languages():
     if request.method in {'POST', 'PATCH'}:
         data = request.get_json(silent=True)
+        if isinstance(data, dict) and 'starter_code' in data:
+            try:
+                normalize_starters(data['starter_code'])
+            except ValueError as error:
+                return fail(str(error), 400)
         if isinstance(data, dict) and 'languages' in data:
             try:
                 normalize(data['languages'])
@@ -48,6 +54,7 @@ def create_task():
         check_type=data["check_type"],
         config=data.get("config", {}),
         languages=data.get("languages"),
+        starter_code=data.get("starter_code"),
         created_by=session["user_id"],
     )
     return ok(task_out(task), 201)
@@ -131,6 +138,7 @@ def export_tasks():
                     "difficulty": t.difficulty,
                     "check_type": t.check_type,
                     "languages": for_task(t),
+                    "starter_code": starters_for_task(t),
                     "config": t.config_json,
                 }
                 for t in tasks
@@ -266,6 +274,7 @@ def export_task_package(package_id):
                     "difficulty": t.difficulty,
                     "check_type": t.check_type,
                     "languages": for_task(t),
+                    "starter_code": starters_for_task(t),
                     "config": t.config_json,
                 }
                 for t in tasks
@@ -305,6 +314,7 @@ def add_task_to_package(package_id):
         check_type=data["check_type"],
         config=data.get("config", {}),
         languages=data.get("languages"),
+        starter_code=data.get("starter_code"),
         created_by=session["user_id"],
     )
     return ok(task_out(task), 201)

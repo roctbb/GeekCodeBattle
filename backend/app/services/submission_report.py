@@ -18,8 +18,8 @@ def test_report(submission, match, task):
     immutable = bool((match.task_snapshot or {}).get('config'))
     if execution and execution.snapshot['task']['check_type'] == 'tests':
         from .geekexecutor import feedback_text
-        tests = [{**t, 'input': feedback_text(t['input']), 'expected': feedback_text(t['expected'])}
-                 if not is_hidden(t) else {'hidden': True}
+        tests = [{'input': feedback_text(t['input']), 'expected': feedback_text(t.get('output', t.get('expected')))}
+                 if t.get('is_public', not is_hidden(t)) else {'hidden': True}
                  for t in execution.snapshot['task']['test_config']['tests']]
         immutable = True
     counts = submission_test_counts(submission)
@@ -38,6 +38,7 @@ def test_report(submission, match, task):
             passed = True
         visible = immutable and not is_hidden(test) and (str(test.get('input', '')), str(test.get('expected', ''))) in public
         row = {'number': i + 1, 'hidden': not visible, 'passed': passed}
+        if detail.get('verdict') == 'skipped': row['verdict'] = 'skipped'
         if visible:
             row.update(public_test(test))
             for dest, keys in {'actual': ('got', 'actual', 'stdout', 'actual_output'), 'error': ('error', 'stderr')}.items():

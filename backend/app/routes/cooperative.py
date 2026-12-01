@@ -203,7 +203,7 @@ def wave_timing(battle_id):
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or not any(key in data for key in ('pause_seconds', 'preparation_seconds')):
         return fail('Укажите время подготовки или перерыва.', 400)
-    for key, low, high in [('pause_seconds', 20, 180), ('preparation_seconds', 30, 600)]:
+    for key, low, high in [('pause_seconds', 20, 600), ('preparation_seconds', 30, 600)]:
         if key in data and (type(data[key]) is not int or not low <= data[key] <= high):
             return fail(f'Допустимое время: от {low} до {high} секунд.', 400)
     game = service.game_for(battle.id, lock=True)
@@ -228,6 +228,34 @@ def wave_timing(battle_id):
         world['wave_pause_seconds'] = data['pause_seconds']
     if 'pause_seconds' in data and world['phase'] == 'intermission':
         world['next_wave_at'] = max(world['time'] + 5, engine.intermission_deadline(world))
+    world['revision'] += 1
+    game.world = world
+    db.session.commit()
+    service.publish(battle.id, world)
+    return ok(service.payload(battle, current_user()))
+
+
+@cooperative_bp.post('/waves/difficulty')
+@role_required('teacher', 'admin')
+def wave_difficulty(battle_id):
+    battle = battle_for(battle_id)
+    if not battle:
+        return fail('Не найдено.', 404)
+    data = request.get_json(silent=True)
+    percent = data.get('percent') if isinstance(data, dict) else None
+    if type(percent) is not int or not 25 <= percent <= 300:
+        return fail('Сила волны: от 25 до 300 процентов.', 400)
+    game = service.game_for(battle.id, lock=True)
+    db.session.refresh(battle)
+    if game:
+        service.synchronize(game, battle)
+        if battle.status == 'finished':
+            db.session.commit()
+            service.publish(battle.id, game.world)
+    if not game or battle.status not in {'running', 'stopped'} or game.world['phase'] in engine.FINAL_PHASES:
+        return fail('Матч сейчас не идёт.', 409)
+    world = deepcopy(game.world)
+    world['difficulty_percent'] = percent
     world['revision'] += 1
     game.world = world
     db.session.commit()

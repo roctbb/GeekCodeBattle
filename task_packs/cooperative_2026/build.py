@@ -10,7 +10,7 @@ from cases import cases_for
 ROOT = Path(__file__).resolve().parent
 LEVELS = ('easy', 'medium', 'hard')
 MODULES = ((10, grade10), (8, grade8))
-VERSION = '1.0.0'
+VERSION = '1.1.0'
 
 
 def dump(value):
@@ -23,11 +23,7 @@ def statement_for(spec):
     for i, (data, expected) in enumerate(spec['examples'], 1):
         parts += [f'## Пример {i}', 'Ввод:', '```text\n'+data.removesuffix('\n')+'\n```',
                   'Вывод:', '```text\n'+expected.removesuffix('\n')+'\n```']
-    parts += ['## Шаблон решения',
-              'Скопируйте полную программу в редактор и заполните функцию с `TODO`. '
-              'Чтение и вывод уже готовы. Можно отправить и собственную полную программу.',
-              '```'+('cpp' if spec['language'] == 'cpp' else 'python')+'\n'+spec['starter'].rstrip()+'\n```',
-              'Для зачёта требуется пройти все 8 тестов: 6 открытых и 2 скрытых. '
+    parts += ['Для зачёта требуется пройти все 8 тестов: 6 открытых и 2 скрытых. '
               'Лимиты: 3 секунды и 256 МиБ на тест. Выводите только ответ.']
     return '\n\n'.join(parts)+'\n'
 
@@ -36,7 +32,7 @@ def make_pack(grade, module):
     rows = []
     for spec in module.SPECS:
         rows.append(dict(title=spec['title'], statement_md=statement_for(spec), difficulty=spec['level'],
-                         check_type='tests', languages=[spec['language']], config=dict(
+                         check_type='tests', languages=[spec['language']], starter_code={spec['language']:spec['starter']}, config=dict(
                              pack_task_id=f'cooperative-2026/{module.SLUG}/{spec["key"]}',
                              topic=spec['topic'], time_limit_ms=3000, memory_limit_mb=256,
                              tests=cases_for(spec, grade))))
@@ -89,22 +85,22 @@ def write_pack(grade, module):
 ## Импорт в GeekCodeBattle
 
 1. Войдите преподавателем и откройте «Пакеты задач» → «Новый пакет» / импорт JSON.
-2. Импортируйте **all.json**. Файл содержит условия, шаблоны внутри условий, язык и все тесты.
-3. Создайте батл, выберите режим «Оборона колонии · до 6 игроков» и этот пакет.
+2. Импортируйте **all.json**. Файл содержит условия, стартовый код в `starter_code`, язык и все тесты.
+3. Создайте батл, выберите режим «Оборона колонии» и этот пакет.
 4. Откройте лобби, сообщите ученикам код и запустите после их входа.
 
 Для первых запусков можно выбрать отдельные уровни easy.json, medium.json, hard.json.
 Импортируйте **либо all.json, либо отдельные уровни**: это одни и те же задачи.
 Повторный импорт через интерфейс создаёт новые записи.
 
-В редакторе ученик копирует шаблон из условия; автоматическая вставка стартового кода не требуется.
+Стартовый код автоматически появляется в редакторе при первом открытии задачи. Сохранённый черновик ученика имеет приоритет; шаблон его не перезаписывает.
 В кооперативе полное решение даёт одну башню: easy — I, medium — II, hard — III.
 Порядок решения свободный. Исходники эталонов не входят в импортируемые условия.
 
 ## Файлы
 
 - CATALOG.md — перечень задач со ссылками на все материалы.
-- statements/ — условия, примеры и стартовые программы.
+- statements/ — условия и примеры; стартовые программы находятся в starters/.
 - starters/ — отдельные стартовые программы для учеников.
 - solutions/ — полные эталонные решения для преподавателя.
 - tests/ — восемь проверок каждой задачи; `hidden: true` отмечает две скрытые.

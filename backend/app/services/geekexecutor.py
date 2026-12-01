@@ -129,9 +129,15 @@ def snapshot(execution_id, attempt, task_text, check_type, config):
         tests = cfg.get("tests", [])
         if not 1 <= len(tests) <= 200:
             raise ValueError("Для проверки нужно от 1 до 200 тестов.")
+        prepared = []
         for test in tests:
-            for key in ("input", "expected"):
-                test[key] = field(str(test.get(key, "")))
+            row = dict(input=field(str(test.get('input', ''))), output=field(str(test.get('expected', ''))),
+                       is_public=not bool(test.get('hidden', False)))
+            if 'time_limit_ms' in test: row['time_limit'] = test['time_limit_ms'] / 1000
+            elif 'time_limit' in test: row['time_limit'] = test['time_limit']
+            prepared.append(row)
+        cfg = dict(tests=prepared, comparison='trimmed', scoring='proportional',
+                   time_limit=cfg['time_limit_ms'] / 1000 if 'time_limit_ms' in cfg else cfg.get('time_limit', 5))
         maximum = len(tests)
     else:
         maximum = int(cfg.get("max_points", 100))
@@ -141,7 +147,7 @@ def snapshot(execution_id, attempt, task_text, check_type, config):
                 user_id=str(attempt.student_id), course_id=str(room.battle_id), language=attempt.language,
                 files=[dict(name="main.cpp" if attempt.language == "cpp" else "main.py", artifact=field(attempt.source_code))],
                 answer=dict(mode="code", text=""), task=dict(name=(match.task_snapshot or {}).get('title', task.title), language=attempt.language,
-                    points=maximum, public_text=task_text, check_type=check_type, test_mode="external",
+                    points=maximum, public_text=task_text, check_type=check_type, test_mode="io",
                     test_config=cfg, private_instructions=cfg.get("prompt", cfg.get("private_instructions", "")),
                     reference_answer=cfg.get("reference_answer", ""), gpt_model=cfg.get("gpt_model")))
 
@@ -231,7 +237,7 @@ def snapshot_with_urls(run):
     value = deepcopy(run.snapshot)
     fields = [item["artifact"] for item in value["files"]]
     if value["task"]["check_type"] == "tests":
-        fields.extend(test[key] for test in value["task"]["test_config"]["tests"] for key in ("input", "expected"))
+        fields.extend(test[key] for test in value["task"]["test_config"]["tests"] for key in ("input", "output"))
     for item in fields:
         if item["type"] == "blob":
             digest = item["blob_id"]
@@ -266,24 +272,39 @@ def feedback(run, value):
         abort(422)
     payload = dict(callback_id=str(run.id), job_id=str(run.id), status="error" if state == "execution error" else "success",
                    points=points, max_points=task["points"], comment=value.get("comment", ""))
-    stats = value.get("statistics")
-    if task["check_type"] == "tests" and isinstance(stats, dict):
-        for key in ("tests_passed", "tests_total", "visible_tests_passed", "visible_tests_total",
-                    "hidden_tests_passed", "hidden_tests_total", "error_type"):
-            if key in stats:
-                payload[key] = stats[key]
+    report = value.get("report")
+    if task['check_type'] == 'tests' and state != 'execution error' and not isinstance(report, dict):
+        abort(422, 'Missing IO report')
+    if task["check_type"] == "tests" and isinstance(report, dict):
+        configured = task['test_config']['tests']
+        raw_details = report.get('tests', [])
+        verdicts = {'passed', 'wrong_answer', 'skipped', 'compilation_error', 'runtime_error',
+                    'time_limit_exceeded', 'output_limit_exceeded', 'error'}
+        if (not isinstance(raw_details, list) or len(raw_details) != len(configured) or report.get('total') != len(configured)
+                or any(not isinstance(detail, dict) or detail.get('number') != index + 1 or detail.get('verdict') not in verdicts
+                       for index, detail in enumerate(raw_details))
+                or report.get('passed') != sum(detail['verdict'] == 'passed' for detail in raw_details)
+                or report.get('passed') != points):
+            abort(422)
+        payload.update(tests_passed=report['passed'], tests_total=report['total'],
+                       comment=f"{report['passed']} из {report['total']} тестов пройдено")
+        for prefix, public in (('visible', True), ('hidden', False)):
+            payload[prefix + '_tests_total'] = sum(test['is_public'] == public for test in configured)
+            payload[prefix + '_tests_passed'] = sum(detail['verdict'] == 'passed' for test, detail in zip(configured, raw_details)
+                                                   if test['is_public'] == public)
+        errors = [detail['verdict'] for detail in raw_details if detail['verdict'] not in ('passed', 'wrong_answer', 'skipped')]
+        if errors: payload['error_type'] = 'internal_error' if errors[0] == 'error' else errors[0]
         details = []
-        raw_details = stats.get('details', [])
-        raw_details = raw_details if isinstance(raw_details, list) else []
-        aligned = len(raw_details) == len(task['test_config']['tests'])
-        for test, detail in zip(task["test_config"]["tests"], raw_details):
-            detail = detail if isinstance(detail, dict) else {}
-            row = {"ok": detail.get("ok") if type(detail.get('ok')) is bool else None}
+        for test, detail in zip(configured, raw_details):
+            verdict = detail['verdict']
+            row = dict(ok=None if verdict == 'skipped' else verdict == 'passed', verdict=verdict)
             # Never persist hidden output in any field used for student feedback.
-            if aligned and not test.get("hidden"):
-                for key in ("got", "error"):
-                    if isinstance(detail.get(key), dict):
-                        row[key] = feedback_text(detail[key])
+            if test['is_public']:
+                for source, target in (('actual', 'got'), ('error', 'error')):
+                    if isinstance(detail.get(source), dict):
+                        row[target] = feedback_text(detail[source])
+            elif verdict == 'compilation_error' and isinstance(detail.get('error'), dict):
+                row['error'] = feedback_text(detail['error'])
             details.append(row)
         payload["details"] = details
     return payload

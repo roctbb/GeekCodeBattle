@@ -301,3 +301,47 @@ it('loads cooperative play without waiting for unused duel queue or leaderboard 
   expect(wrapper.findComponent({name:'CooperativeView'}).exists()).toBe(true)
   expect(mocks.get.mock.calls.some(([path])=>path.endsWith('/queue')||path.endsWith('/leaderboard'))).toBe(false)
 })
+
+
+it('uses the issued duel starter while keeping saved edits and language drafts',async()=>{
+  const me={id:'starter-user',role:'student',name:'Игрок'}
+  mocks.get.mockImplementation(async path=>({data:{
+    '/auth/options':{dev_login_enabled:true},'/me':me,'/battles':[{id:'battle',title:'Батл',status:'running'}],
+    '/me/state':{me,room_id:'room',match_id:'match',battle_id:'battle'},
+    '/rooms/room':{status:'active',task:{id:'task',title:'Сумма',starter_code:{python:'# TODO Python',cpp:'// TODO C++'}},participants:[]}
+  }[path]}))
+  const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:{template:'<div />'}}]})
+  await router.push('/')
+  wrapper=mount(App,{global:{plugins:[router],stubs:{StudentActiveRoomView:true}}})
+  await flushPromises()
+  const editor=wrapper.findComponent({name:'StudentActiveRoomView'})
+  expect(editor.attributes('submit-code')).toBe('# TODO Python')
+  editor.vm.$emit('update:submit-code','my draft');await flushPromises()
+  editor.vm.$emit('update:submit-language','cpp');await flushPromises()
+  expect(editor.attributes('submit-code')).toBe('// TODO C++')
+  editor.vm.$emit('update:submit-language','python');await flushPromises()
+  expect(editor.attributes('submit-code')).toBe('my draft')
+})
+
+it('keeps in-memory edits and an empty draft across refreshes when storage is full',async()=>{
+  const me={id:'full-storage',role:'student',name:'Игрок'}
+  mocks.get.mockImplementation(async path=>({data:{
+    '/auth/options':{dev_login_enabled:true},'/me':me,'/battles':[{id:'battle',title:'Батл',status:'running'}],
+    '/me/state':{me,room_id:'room',match_id:'match',battle_id:'battle'},
+    '/rooms/room':{status:'active',task:{id:'task',title:'Сумма',starter_code:{python:'# TODO Python'}},participants:[]}
+  }[path]}))
+  const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:{template:'<div />'}}]})
+  await router.push('/')
+  const storage=vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new DOMException('Full','QuotaExceededError')})
+  try {
+    wrapper=mount(App,{global:{plugins:[router],stubs:{StudentActiveRoomView:true}}})
+    await flushPromises()
+    const editor=wrapper.findComponent({name:'StudentActiveRoomView'})
+    expect(editor.attributes('submit-code')).toBe('# TODO Python')
+    for (const text of ['unsaved editor text','']) {
+      editor.vm.$emit('update:submit-code',text);await flushPromises()
+      await wrapper.vm.$.setupState.loadCurrentRoom();await flushPromises()
+      expect(editor.attributes('submit-code')).toBe(text)
+    }
+  } finally { storage.mockRestore() }
+})

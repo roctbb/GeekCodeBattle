@@ -22,6 +22,7 @@
             <div class="statement-preview-body" tabindex="0"><MarkdownText :source="packageTaskForm.statement_md || 'Добавьте условие задачи.'" /></div>
           </section>
         </div>
+        <details class="task-starters"><summary>Стартовый код</summary><label v-for="language in (packageTaskForm.languages || ['python','cpp'])" :key="language" class="d-block mt-3"><span class="form-label">{{ language==='cpp'?'C++':'Python' }}</span><textarea class="form-control code-like" :aria-label="`Стартовый код ${language}`" :value="packageTaskForm.starter_code?.[language] || ''" rows="8" spellcheck="false" @input="setStarter(language,$event.target.value)"></textarea></label></details>
         <section class="task-tests" aria-label="Тесты задачи">
           <header class="staff-section-heading"><div><h2 class="h6 mb-1">Тесты <span class="text-muted">{{ testsError ? '' : tests.length }}</span></h2></div><div class="task-test-actions"><button class="text-action" :aria-pressed="raw" @click="raw = !raw">{{ raw ? 'К списку тестов' : 'JSON' }}</button><button class="btn btn-sm btn-outline-secondary" :disabled="Boolean(testsError)" @click="addTest"><AppIcon name="plus" />Добавить тест</button></div></header>
           <template v-if="raw"><label class="visually-hidden" for="task-tests-json">Тесты JSON</label><textarea id="task-tests-json" class="form-control code-like" v-model="packageTaskForm.tests_json" rows="12" spellcheck="false"></textarea></template>
@@ -49,6 +50,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import MarkdownText from '../MarkdownText.vue'
 const props = defineProps({ hasTask: Boolean, packageName: String, saving: Boolean, packageTaskForm: { type:Object, required:true } })
 const emit = defineEmits(['back', 'save', 'remove'])
+function setStarter(language,code){props.packageTaskForm.starter_code||={};props.packageTaskForm.starter_code[language]=code}
 const raw = ref(false), mobilePanel = ref('edit'), page = ref(0), activeTest = ref(0), pageSize = 6
 const testsError = computed(() => {
   try {
@@ -71,6 +73,8 @@ async function addTest() { const index = tests.value.length; saveTests([...tests
 function keyboardSave(event) { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); if (canSave.value) emit('save') } }
 </script>
 <style scoped>
+.task-starters{border-top:1px solid var(--app-border);padding-top:16px;margin-top:20px;font-size:13px}.task-starters summary{cursor:pointer;color:var(--app-muted)}
+
 .task-editor-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:24px; flex-wrap:wrap; margin-bottom:32px; }
 .task-editor-heading > div { min-width:0; }
 .back-link { display:inline-flex; align-items:center; gap:8px; border:0; padding:0; margin-bottom:12px; background:none; color:var(--app-muted); font-size:12px; text-align:left; }

@@ -1,7 +1,7 @@
 <template>
   <div ref="host" class="cooperative-field" :style="{ minHeight: `${minimumHeight}px` }">
     <button ref="board" type="button" class="cooperative-board" aria-label="Общее поле: стрелки выбирают клетку, Enter открывает установку" @keydown="onKey" @click="onClick">
-      <canvas ref="canvas" aria-label="Три дороги зигзагом к центральной колонии. Имена владельцев подписаны над башнями."></canvas>
+      <canvas ref="canvas" :aria-label="world?.barriers?.length?'Три дороги к колонии, на каждой два заслона с полосками здоровья. Имена владельцев подписаны над башнями.':'Три дороги к колонии. Имена владельцев подписаны над башнями.'"></canvas>
     </button>
     <slot :point="selectedPoint" :width="geometry.width || 300" />
   </div>
@@ -18,10 +18,10 @@ const motion=matchMedia('(prefers-reduced-motion: reduce)')
 function render(){
   if(!renderer||!props.world)return
   const offset=props.paused||document.hidden||motion.matches||props.world.phase!=='wave'?0:Math.min(.35,Math.max(0,(performance.now()-received)/1000))
-  renderer.draw(props.world,{theme:theme.value,players:props.players,meId:props.meId,ghost:props.ghost,selected:props.selected,offset,effects:props.effects&&!motion.matches})
+  renderer.draw(props.world,{theme:theme.value,players:props.players,meId:props.meId,ghost:props.ghost,selected:props.selected,offset,paused:props.paused,ambientTime:performance.now()/1000,effects:props.effects&&!motion.matches})
   if(props.ghost){const p=renderer.point(props.ghost.x,props.ghost.y);selectedPoint.x=p[0];selectedPoint.y=p[1]}
 }
-function loop(){frame=0;if(!document.hidden){render();if(!motion.matches&&!props.paused&&props.world?.phase==='wave')frame=requestAnimationFrame(loop)}}
+function loop(){frame=0;if(!document.hidden){render();if(!motion.matches&&props.world&&((!props.paused&&props.world.phase==='wave')||props.effects))frame=requestAnimationFrame(loop)}}
 function start(){if(!frame&&!document.hidden)frame=requestAnimationFrame(loop)}
 function resize(){if(!renderer||!props.world)return;Object.assign(geometry,renderer.resize(host.value.clientWidth,props.world));emit('geometry',{...geometry});render()}
 function onClick(event){if(!renderer)return;const rect=canvas.value.getBoundingClientRect();const cell=event.detail===0?cursor:renderer.cellAt((event.clientX-rect.left)*geometry.width/rect.width,(event.clientY-rect.top)*geometry.height/rect.height);cursor=cell;emit('cell',{x:cell[0],y:cell[1]})}
@@ -29,6 +29,7 @@ function onKey(event){const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,
 watch(()=>props.world,()=>{received=performance.now();resize();start()})
 watch(()=>[props.ghost,props.selected,theme.value,props.effects],render,{deep:true})
 watch(()=>props.paused,()=>{cancelAnimationFrame(frame);frame=0;render();start()})
+watch(()=>props.effects,()=>{cancelAnimationFrame(frame);frame=0;render();start()})
 function visibility(){if(document.hidden){cancelAnimationFrame(frame);frame=0}else{received=performance.now();start()}}
 onMounted(()=>{renderer=createCooperativeRenderer(canvas.value);observer=new ResizeObserver(resize);observer.observe(host.value);document.addEventListener('visibilitychange',visibility);motion.addEventListener('change',visibility);resize();start()})
 onUnmounted(()=>{cancelAnimationFrame(frame);observer?.disconnect();document.removeEventListener('visibilitychange',visibility);motion.removeEventListener('change',visibility)})

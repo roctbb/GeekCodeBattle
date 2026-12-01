@@ -35,7 +35,7 @@ it('filters rooms by state and participant, preserving journal access', async ()
 
 it('uses the shared field instead of duel rooms for cooperative battles, including old room links', () => {
   wrapper = mount(TeacherBattleDetailsView, { global, props:{ selectedBattle:{ ...battle, mode:'cooperative' }, section:'rooms' } })
-  expect(wrapper.findAll('[role=tab]').map(tab => tab.text())).toEqual(['Обзор', 'Общее поле', 'Ученики', 'Настройки'])
+  expect(wrapper.findAll('[role=tab]').map(tab => tab.text())).toEqual(['Обзор', 'Общее поле', 'Лидерборд', 'Ученики', 'Настройки'])
   expect(wrapper.get('[role=tabpanel]').attributes('id')).toBe('battle-panel-overview')
   expect(wrapper.find('.rooms-table').exists()).toBe(false)
 })
@@ -49,4 +49,14 @@ it('shows cooperative presence and tower damage, including a player who left', (
   expect(wrapper.text()).not.toContain('Очки')
   expect(wrapper.findAll('tbody tr')[1].text()).toContain('Не в лобби')
   expect(wrapper.findAll('tbody tr')[1].find('.presence-dot').classes()).toContain('offline')
+})
+
+
+it('uses a single teacher navigation row and opens the cooperative leaderboard from it', async () => {
+  wrapper = mount(TeacherBattleDetailsView, { global:{stubs:{CooperativeView:true}},
+    props:{ selectedBattle:{...battle,mode:'cooperative'},section:'leaders' } })
+  expect(wrapper.findAll('[role=tablist]')).toHaveLength(1)
+  expect(wrapper.findComponent({name:'CooperativeView'}).props('view')).toBe('leaders')
+  await wrapper.setProps({section:'game'})
+  expect(wrapper.findComponent({name:'CooperativeView'}).props('view')).toBe('game')
 })

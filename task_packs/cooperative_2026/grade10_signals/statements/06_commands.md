@@ -55,19 +55,4 @@ STOP 1111
 GO
 ```
 
-## Шаблон решения
-
-Скопируйте полную программу в редактор и заполните функцию с `TODO`. Чтение и вывод уже готовы. Можно отправить и собственную полную программу.
-
-```python
-def recognize(received, commands, max_errors):
-    # TODO: Учтите порог и количество кандидатов с наименьшим расстоянием.
-    raise NotImplementedError("Заполните функцию")
-
-m, length, e = map(int, input().split())
-commands = [tuple(input().split()) for _ in range(m)]
-received = input().strip()
-print(recognize(received, commands, e))
-```
-
 Для зачёта требуется пройти все 8 тестов: 6 открытых и 2 скрытых. Лимиты: 3 секунды и 256 МиБ на тест. Выводите только ответ.

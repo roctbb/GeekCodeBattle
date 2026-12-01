@@ -25,6 +25,7 @@ def task_for(match):
     from .task_languages import for_match
     data = match.task_snapshot or {}
     return SimpleNamespace(id=match.task_id, title=data.get('title', ''), languages=for_match(match),
+        starter_code=deepcopy(data.get('starter_code', {})),
         difficulty=data.get('difficulty', 'easy'), statement_md=data.get('statement_md', ''),
         check_type=data.get('check_type', 'tests'), config_json=deepcopy(data.get('config', {})))
 
@@ -55,6 +56,7 @@ def start(battle):
                 'id': str(task.id), 'title': task.title, 'statement_md': task.statement_md,
                 'difficulty': task.difficulty, 'check_type': task.check_type,
                 'languages': task.languages,
+                'starter_code': deepcopy(task.starter_code or {}),
                 'public_tests': [public_test(test) for test in task_tests(task) if isinstance(test, dict) and not is_hidden(test)],
                 'config': deepcopy(task.config_json)})
             db.session.add(match)

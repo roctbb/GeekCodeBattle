@@ -1,12 +1,12 @@
 <template>
-  <section v-if="selectedBattle" class="card teacher-battle">
+  <section v-if="selectedBattle" class="card teacher-battle" :class="{'teacher-battle-coop':cooperative}">
     <div class="card-body">
-      <button class="back-link" @click="$emit('back')"><AppIcon name="arrow-left" />Все батлы</button>
+      <button v-if="!cooperative" class="back-link" @click="$emit('back')"><AppIcon name="arrow-left" />Все батлы</button>
       <header class="teacher-battle-heading">
+        <button v-if="cooperative" class="back-link" aria-label="Все батлы" title="Все батлы" @click="$emit('back')"><AppIcon name="arrow-left" /></button>
         <div>
-          <h1 class="page-title">{{ selectedBattle.title }}</h1>
+          <div class="battle-title-line"><h1 class="page-title">{{ selectedBattle.title }}</h1><span class="status-chip" :class="`status-${status}`">{{ battleStatus(status) }}</span></div>
           <div class="battle-context">
-            <span class="status-chip" :class="`status-${status}`">{{ battleStatus(status) }}</span>
             <span v-if="selectedBattle.fair_mode" class="status-chip">Честный режим · exam</span>
             <button v-if="selectedBattle.invite_code && status !== 'finished'" class="invite-copy" @click="copyInvite" :aria-label="`Скопировать код ${selectedBattle.invite_code}`">
               <span class="text-muted">Код входа</span><strong class="code-like">{{ selectedBattle.invite_code }}</strong><AppIcon :name="copied ? 'check' : 'copy'" />
@@ -26,7 +26,7 @@
           @click="tab = item.id" @keydown="navigateTabs($event, item.id)">{{ item.label }}</button>
       </nav>
       <div :id="`battle-panel-${tab}`" role="tabpanel" :aria-labelledby="`battle-tab-${tab}`" class="staff-tab-panel">
-        <CooperativeView v-if="tab==='game' && selectedBattle.mode==='cooperative'" :key="selectedBattle.id" :battle="selectedBattle" :me-id="meId" teacher :live-state="cooperativeLiveState" :refresh-key="cooperativeRefreshKey" />
+        <CooperativeView v-if="['game','leaders'].includes(tab) && selectedBattle.mode==='cooperative'" :key="selectedBattle.id" :view="tab" :battle="selectedBattle" :me-id="meId" :effects="effects" teacher :live-state="cooperativeLiveState" :refresh-key="cooperativeRefreshKey" />
         <template v-else-if="tab === 'overview'">
           <div v-if="needsSetup && ['draft','lobby_open','stopped'].includes(status)" class="battle-preparation">
             <div><h2 class="h6 mb-1">Подготовка к старту</h2><p class="text-muted small mb-0">Укажите код входа и подключите задачи.</p></div>
@@ -113,14 +113,14 @@ import CooperativeView from '../cooperative/CooperativeView.vue'
 import BattleCooperativeSettings from './BattleCooperativeSettings.vue'
 const props = defineProps({
   section: { type: String, default: 'overview' }, refreshKey: Number,
-  cooperativeLiveState:Object,cooperativeRefreshKey:Number,meId:String,
+  cooperativeLiveState:Object,cooperativeRefreshKey:Number,meId:String,effects:{type:Boolean,default:true},
   selectedBattle: { type: Object, default: null },
   battleTasks: { type: Array, default: () => [] }, taskPackages: { type: Array, default: () => [] },
   battlePackageIds: { type: Array, default: () => [] }, queueEntries: { type: Array, default: () => [] },
   leaderboardParticipants: { type: Array, default: () => [] }, battleLogs: { type: Array, default: () => [] }, canDelete: Boolean,
 })
 const emit = defineEmits(['update:section', 'invite-saved', 'guard-saved', 'updated', 'open-student', 'back', 'open-lobby', 'start', 'stop', 'finish', 'delete-battle', 'add-package', 'remove-package', 'open-room-log', 'open-packages'])
-const sections = computed(()=>[{ id:'overview', label:'Обзор' }, ...(props.selectedBattle?.mode==='cooperative'?[{id:'game',label:'Общее поле'}]:[]),{ id:'students', label:'Ученики' }, ...(props.selectedBattle?.mode==='cooperative'?[]:[{ id:'rooms', label:'Комнаты' }]), { id:'settings', label:'Настройки' }])
+const sections = computed(()=>[{ id:'overview', label:'Обзор' }, ...(props.selectedBattle?.mode==='cooperative'?[{id:'game',label:'Общее поле'},{id:'leaders',label:'Лидерборд'}]:[]),{ id:'students', label:'Ученики' }, ...(props.selectedBattle?.mode==='cooperative'?[]:[{ id:'rooms', label:'Комнаты' }]), { id:'settings', label:'Настройки' }])
 const tab = computed({ get: () => sections.value.some(s => s.id === props.section) ? props.section : 'overview', set: value => emit('update:section', value) })
 const status = computed(() => props.selectedBattle?.status || 'draft')
 const cooperative = computed(() => props.selectedBattle?.mode === 'cooperative')
@@ -161,7 +161,9 @@ const formatDate = value => value ? new Date(value).toLocaleString('ru-RU', { da
 .back-link { display:inline-flex; align-items:center; gap:8px; border:0; background:none; color:var(--app-muted); padding:0; margin-bottom:20px; font-size:12px; }
 .teacher-battle-heading { display:flex; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; gap:20px; margin-bottom:28px; }
 .teacher-battle-heading > div { min-width:0; flex:1 1 320px; }
-.page-title { font-size:clamp(22px,3vw,30px); overflow-wrap:anywhere; margin-bottom:12px; }
+.battle-title-line { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; margin-bottom:8px; }
+.battle-title-line .status-chip { flex:none; }
+.page-title { font-size:clamp(20px,2.4vw,26px); overflow-wrap:anywhere; margin:0; }
 .battle-context { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
 .invite-copy { display:inline-flex; align-items:center; gap:8px; border:0; padding:0; background:none; font-size:12px; color:var(--app-brand); }
 .invite-copy .app-icon { font-size:12px; }
@@ -191,5 +193,17 @@ const formatDate = value => value ? new Date(value).toLocaleString('ru-RU', { da
 .package-option small { color:var(--app-muted); font-size:11px; }
 .battle-completion { border-top:1px solid var(--app-border); margin-top:32px; padding-top:20px; font-size:13px; }
 .battle-completion summary { cursor:pointer; color:var(--app-muted); }
+.teacher-battle-coop > .card-body { padding:16px; }
+.teacher-battle-coop .back-link { margin:0; padding:6px; flex:none; }
+.teacher-battle-coop .teacher-battle-heading { align-items:center; gap:10px; margin-bottom:8px; }
+.teacher-battle-coop .teacher-battle-heading > div { display:flex; align-items:center; flex-wrap:wrap; gap:6px 18px; }
+.teacher-battle-coop .battle-title-line { margin:0; }
+.teacher-battle-coop .page-title { font-size:22px; }
+.teacher-battle-coop .battle-context { gap:12px; font-size:11px; }
+.teacher-battle-coop .main-battle-action { padding:7px 12px; min-height:34px; font-size:13px; }
+.teacher-battle-coop .staff-tabs { gap:22px; }
+.teacher-battle-coop .staff-tabs > button { padding:8px 2px; font-size:12px; }
+.teacher-battle-coop .staff-tab-panel { padding-top:10px; }
+:global(.app-shell .container.py-4:has(.teacher-battle-coop)) { padding-top:16px !important; }
 @media(max-width:600px) { .battle-pulse { grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }.main-battle-action { width:100%; }.teacher-battle-heading { margin-bottom:20px; }.battle-preparation { padding:16px; } }
 </style>

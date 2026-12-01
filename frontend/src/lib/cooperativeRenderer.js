@@ -20,6 +20,8 @@ export function isBuildable(world, x, y) {
 export function createCooperativeRenderer(canvas) {
   const ctx=canvas.getContext('2d'), ground=document.createElement('canvas'), gc=ground.getContext('2d')
   let geometry={width:0}, cacheKey='', palette=light
+  const idleAngles=new Map()
+  let lastAmbientTime=null
   const point=(x,y)=>[geometry.left+(x+.5)*geometry.cell,geometry.top+(y+.5)*geometry.cell]
   const ellipse=(c,x,y,rx,ry,fill)=>{c.beginPath();c.ellipse(x,y,Math.max(0,rx),Math.max(0,ry),0,0,Math.PI*2);c.fillStyle=fill;c.fill()}
   const rect=(c,x,y,w,h,r,fill)=>{c.beginPath();c.roundRect(x,y,w,h,r);c.fillStyle=fill;c.fill()}
@@ -59,7 +61,7 @@ export function createCooperativeRenderer(canvas) {
     world.paths.forEach((path,i)=>{const p=point(...path[0]);ellipse(gc,...p,Math.max(6,c*.29),Math.max(6,c*.29),palette.metal);gc.fillStyle=palette.stone;gc.fillText(i+1,...p)})
   }
   function drawEnemy(enemy, time, world, offset, effects) {
-    const path=world.paths[enemy.lane],d=Math.min(path.length-1.00001,enemy.distance+enemy.speed*offset),i=Math.floor(d),f=d-i
+    const path=world.paths[enemy.lane],d=Math.min(path.length-1.00001,enemy.distance+(enemy.blocked?0:enemy.speed*offset)),i=Math.floor(d),f=d-i
     const x=path[i][0]+(path[i+1][0]-path[i][0])*f,y=path[i][1]+(path[i+1][1]-path[i][1])*f,p=point(x,y)
     const heavy=enemy.kind==='heavy',runner=enemy.kind==='runner',s=geometry.cell/30*(heavy?1.2:runner?.82:.88)
     ctx.save();ctx.translate(...p);ctx.scale(s,s);ellipse(ctx,0,5,heavy?14:12,5,palette.roadMark);ctx.save();ctx.rotate(Math.atan2(path[i+1][1]-path[i][1],path[i+1][0]-path[i][0]))
@@ -75,33 +77,58 @@ export function createCooperativeRenderer(canvas) {
     ctx.restore();rect(ctx,-7,-19,14,2,1,palette.roadMark);rect(ctx,-7,-19,14*Math.max(0,enemy.hp/enemy.max_hp),2,1,palette.enemy);ctx.restore()
   }
   function drawTower(t,time,ghost,meId,effects){
+    const armor=t.level>=3?{metal:'#a67a35',stone:'#f0cd84',side:'#795a2f',glow:'#ffe2a2'}:t.level===2?{metal:'#306d7a',stone:'#8bd7dd',side:'#4b8794',glow:'#a2f3f6'}:palette
     const p=point(t.x,t.y),s=geometry.cell/30,recoil=effects?Math.max(0,1-(time-(t.fired_at??-10))/.14)*2:0
     ctx.save();ctx.translate(...p);ctx.scale(s,s);if(ghost)ctx.globalAlpha=.72
     ellipse(ctx,1,8,13,5,palette.shadow)
     if(t.owner_id===meId){ctx.strokeStyle=palette.pulse;ctx.lineWidth=1.5;ctx.beginPath();ctx.ellipse(0,6,13,7,0,0,Math.PI*2);ctx.stroke()}
-    poly(ctx,[[-12,-2],[-7,-7],[7,-7],[12,-2],[12,5],[7,9],[-7,9],[-12,5]],palette.metal)
-    poly(ctx,[[-10,-3],[-6,-7],[6,-7],[10,-3],[7,2],[-7,2]],palette.stone)
-    ctx.fillStyle=palette.glow;ctx.fillRect(-10,3,3,2);ctx.fillRect(7,3,3,2)
+    poly(ctx,[[-12,-2],[-7,-7],[7,-7],[12,-2],[12,5],[7,9],[-7,9],[-12,5]],armor.metal)
+    poly(ctx,[[-10,-3],[-6,-7],[6,-7],[10,-3],[7,2],[-7,2]],armor.stone)
+    ctx.fillStyle=armor.glow;ctx.fillRect(-10,3,3,2);ctx.fillRect(7,3,3,2)
     if(t.type==='rapid'){
-      rect(ctx,-5,-15,10,13,2,palette.side);ctx.save();ctx.translate(0,-16);ctx.rotate(t.angle??-.35);ctx.translate(-recoil,0)
-      rect(ctx,-8,-6,16,12,3,palette.metal);rect(ctx,-7,-5,9,7,2,palette.stone);ctx.strokeStyle=palette.metal;ctx.lineWidth=4
-      ctx.beginPath();ctx.moveTo(3,-3);ctx.lineTo(16,-3);ctx.moveTo(3,3);ctx.lineTo(16,3);ctx.stroke();ctx.fillStyle=palette.glow;ctx.fillRect(15,-5,3,3);ctx.fillRect(15,2,3,3);ctx.restore()
+      rect(ctx,-5,-15,10,13,2,armor.side);ctx.save();ctx.translate(0,-16);ctx.rotate(t.angle??-.35);ctx.translate(-recoil,0)
+      rect(ctx,-8,-6,16,12,3,armor.metal);rect(ctx,-7,-5,9,7,2,armor.stone);ctx.strokeStyle=armor.metal;ctx.lineWidth=4
+      ctx.beginPath();ctx.moveTo(3,-3);ctx.lineTo(16,-3);ctx.moveTo(3,3);ctx.lineTo(16,3);ctx.stroke();ctx.fillStyle=armor.glow;ctx.fillRect(15,-5,3,3);ctx.fillRect(15,2,3,3);ctx.restore()
     }else if(t.type==='sniper'){
-      rect(ctx,-4,-22,8,20,2,palette.side);ellipse(ctx,0,-22,8,4,palette.metal);ctx.save();ctx.translate(0,-22);ctx.rotate(t.angle??-.35);ctx.translate(-recoil,0)
-      rect(ctx,-8,-4,14,8,2,palette.stone);ctx.fillStyle=palette.metal;ctx.fillRect(4,-5,18,3);ctx.fillRect(4,2,18,3);ctx.fillStyle=palette.glow;ctx.fillRect(4,-1,18,2);rect(ctx,20,-5,3,10,1,palette.side);ctx.restore()
+      rect(ctx,-4,-22,8,20,2,armor.side);ellipse(ctx,0,-22,8,4,armor.metal);ctx.save();ctx.translate(0,-22);ctx.rotate(t.angle??-.35);ctx.translate(-recoil,0)
+      rect(ctx,-8,-4,14,8,2,armor.stone);ctx.fillStyle=armor.metal;ctx.fillRect(4,-5,18,3);ctx.fillRect(4,2,18,3);ctx.fillStyle=armor.glow;ctx.fillRect(4,-1,18,2);rect(ctx,20,-5,3,10,1,armor.side);ctx.restore()
     }else{
-      rect(ctx,-9,-12,18,10,3,palette.side);ctx.save();ctx.translate(0,recoil);ctx.rotate(.2);rect(ctx,-7,-24,14,19,4,palette.metal);ellipse(ctx,0,-23,8,5,palette.stone);ellipse(ctx,0,-24,5,3,palette.plasma);ellipse(ctx,0,-24,2,1.5,palette.glow);ctx.restore()
+      rect(ctx,-9,-12,18,10,3,armor.side);ctx.save();ctx.translate(0,recoil);ctx.rotate((t.angle??-.35)+Math.PI/2);rect(ctx,-7,-24,14,19,4,armor.metal);ellipse(ctx,0,-23,8,5,armor.stone);ellipse(ctx,0,-24,5,3,palette.plasma);ellipse(ctx,0,-24,2,1.5,armor.glow);ctx.restore()
     }
-    ctx.fillStyle=palette.glow;for(let i=0;i<t.level;i++)ctx.fillRect(-5+i*4,8,2.6,2.6);ctx.restore()
+    ctx.fillStyle=armor.glow;for(let i=0;i<t.level;i++)ctx.fillRect(-5+i*4,8,2.6,2.6);ctx.restore()
   }
-  function drawBase(world){
+  function drawBase(world,ambientTime,effects){
     const p=point(...world.base),s=geometry.cell/30;ctx.save();ctx.translate(...p);ctx.scale(s,s)
     ellipse(ctx,0,13,25,10,palette.deep);ellipse(ctx,0,7,23,11,palette.metal);ellipse(ctx,0,3,23,10,palette.stone)
     ctx.fillStyle=palette.dome;ctx.beginPath();ctx.ellipse(0,-1,21,27,0,Math.PI,Math.PI*2);ctx.lineTo(21,3);ctx.ellipse(0,3,21,8,0,0,Math.PI);ctx.fill()
-    rect(ctx,-7,-13,14,16,2,palette.metal);rect(ctx,-3,-20,6,22,2,palette.glow);ctx.strokeStyle=palette.glow;ctx.lineWidth=1
+    rect(ctx,-7,-13,14,16,2,palette.metal);ctx.strokeStyle=palette.glow;ctx.lineWidth=1
     for(const width of [21,10]){ctx.beginPath();ctx.ellipse(0,-1,width,27,0,Math.PI,Math.PI*2);ctx.stroke()}
     ellipse(ctx,0,3,22,8,palette.side);ellipse(ctx,0,1,21,6,palette.metal);rect(ctx,-5,0,10,10,2,palette.stone);rect(ctx,-3,3,6,7,1,palette.pulse)
+    ctx.globalAlpha=effects?.55+.45*(.5+.5*Math.sin(ambientTime*2)):1
+    rect(ctx,-3,-20,6,22,2,palette.glow);rect(ctx,-15,2,4,3,1,palette.glow);rect(ctx,11,2,4,3,1,palette.glow)
+    ctx.globalAlpha=1
     ctx.restore();rect(ctx,p[0]-30,p[1]+geometry.cell*.9-9,60,18,4,palette.name);ctx.font='500 11px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=palette.nameInk;ctx.fillText('Колония',p[0],p[1]+geometry.cell*.9)
+  }
+  function drawBarrier(barrier,world){
+    const path=world.paths[barrier.lane],cell=path[barrier.distance]
+    if(!cell)return
+    const p=point(...cell),s=geometry.cell/30
+    const before=path[Math.max(0,barrier.distance-1)],after=path[Math.min(path.length-1,barrier.distance+1)]
+    ctx.save();ctx.translate(...p);ctx.scale(s,s)
+    if(barrier.hp<=0){
+      ctx.globalAlpha=.5
+      for(const [x,y] of [[-8,1],[-1,-3],[6,3]])poly(ctx,[[x-3,y],[x,y-3],[x+4,y],[x+2,y+3]],palette.metal)
+      ctx.restore();return
+    }
+    ctx.rotate(Math.atan2(after[1]-before[1],after[0]-before[0])+Math.PI/2)
+    ellipse(ctx,0,3,14,6,palette.shadow)
+    poly(ctx,[[-13,-3],[-10,-8],[10,-8],[13,-3],[13,5],[-13,5]],palette.metal)
+    rect(ctx,-11,-6,22,6,1,palette.stone)
+    for(let x=-8;x<=8;x+=8){rect(ctx,x-1,-6,2,12,0,palette.side);rect(ctx,x-2,-4,4,2,0,palette.glow)}
+    ctx.restore()
+    const width=Math.max(22,geometry.cell*.85),y=p[1]-geometry.cell*.58
+    rect(ctx,p[0]-width/2,y,width,5,2,palette.deep)
+    rect(ctx,p[0]-width/2,y,width*Math.max(0,barrier.hp/barrier.max_hp),5,2,barrier.hp/barrier.max_hp<.3?palette.enemy:palette.pulse)
   }
   function drawEffects(world,time){
     for(const shot of world.projectiles){
@@ -135,10 +162,12 @@ export function createCooperativeRenderer(canvas) {
       if(best){x=best.x;y=best.y}placed.push({x,y,w,h});rect(ctx,x,y,w,h,4,palette.name);ctx.fillStyle=palette.nameInk;ctx.fillText(name,x+w/2,y+h/2)
     }ctx.restore()
   }
-  function draw(world,{theme='light',players=[],meId,ghost,selected,offset=0,effects=true}={}){
+  function draw(world,{theme='light',players=[],meId,ghost,selected,offset=0,ambientTime=0,paused=false,effects=true}={}){
     if(!world||!geometry.width)return
     palette=theme==='dark'?dark:light;paintGround(world,theme);ctx.globalAlpha=1;ctx.drawImage(ground,0,0,geometry.width,geometry.height)
     const c=geometry.cell,time=world.time+offset,preview=ghost||world.towers.find(t=>t.id===selected)
+    const ambientDelta=lastAmbientTime===null?0:Math.min(.1,Math.max(0,ambientTime-lastAmbientTime))
+    lastAmbientTime=ambientTime
     const lanes=world.phase==='wave'?world.wave_lanes:world.next_wave_lanes
     if(lanes?.length && lanes.length<3 && !['won','lost','stopped'].includes(world.phase)){
       ctx.save();ctx.strokeStyle=palette.pulse;ctx.lineWidth=2
@@ -146,7 +175,16 @@ export function createCooperativeRenderer(canvas) {
       ctx.restore()
     }
     if(preview){const p=point(preview.x,preview.y),r=towerStats(preview.type,preview.level,world).range*c;ctx.save();ctx.fillStyle=palette.pulse;ctx.globalAlpha=.13;ctx.beginPath();ctx.arc(...p,r,0,Math.PI*2);ctx.fill();ctx.globalAlpha=.9;ctx.strokeStyle=palette.pulse;ctx.lineWidth=1.3;ctx.stroke();ctx.restore()}
-    world.enemies.forEach(e=>drawEnemy(e,time,world,offset,effects));world.towers.forEach(t=>drawTower(t,time,false,meId,effects));drawBase(world)
+    for(const barrier of world.barriers||[])drawBarrier(barrier,world)
+    world.enemies.forEach(e=>drawEnemy(e,time,world,offset,effects))
+    for(const tower of world.towers){
+      const radius=towerStats(tower.type,tower.level,world).range
+      const active=!paused&&world.phase==='wave'&&world.enemies.some(e=>e.hp>0&&Math.hypot(e.x-tower.x,e.y-tower.y)<=radius)
+      const angle=effects&&!active?(idleAngles.get(tower.id)??tower.angle??-.35)+ambientDelta*.35:tower.angle
+      idleAngles.set(tower.id,angle)
+      drawTower({...tower,angle},time,false,meId,effects)
+    }
+    drawBase(world,ambientTime,effects)
     if(ghost)drawTower(ghost,time,true,meId,effects)
     if(effects)drawEffects(world,time)
     names(ghost?[...world.towers,ghost]:world.towers,players,meId,world)

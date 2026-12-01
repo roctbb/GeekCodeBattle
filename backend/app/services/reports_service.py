@@ -15,10 +15,12 @@ from .rooms_service import get_task_for_match
 
 def public_task(task):
     from .task_languages import for_task
+    from .task_starters import for_task as starters_for_task
     tests = task_tests(task)
     return {'id': str(task.id), 'title': task.title, 'difficulty': task.difficulty,
             'statement_md': task.statement_md,
             'languages': for_task(task),
+            'starter_code': starters_for_task(task),
             'public_tests': [public_test(t) for t in tests if isinstance(t, dict) and not is_hidden(t)]}
 
 

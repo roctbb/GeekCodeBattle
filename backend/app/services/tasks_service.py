@@ -2,6 +2,7 @@ from ..extensions import db
 from ..models import Task, TaskPackage, TaskPackageTask, BattleTaskPackage
 from ..utils import as_uuid
 from .task_languages import normalize
+from .task_starters import normalize as normalize_starters
 
 
 def list_tasks():
@@ -12,7 +13,7 @@ def get_task_or_none(task_id):
     return db.session.get(Task, as_uuid(task_id))
 
 
-def create_task(*, title, statement_md, difficulty, check_type, config, created_by, languages=None):
+def create_task(*, title, statement_md, difficulty, check_type, config, created_by, languages=None, starter_code=None):
     task = Task(
         title=title,
         statement_md=statement_md,
@@ -20,6 +21,7 @@ def create_task(*, title, statement_md, difficulty, check_type, config, created_
         check_type=check_type,
         config_json=config or {},
         languages=normalize(languages),
+        starter_code=normalize_starters(starter_code),
         created_by=as_uuid(created_by),
     )
     db.session.add(task)
@@ -28,6 +30,8 @@ def create_task(*, title, statement_md, difficulty, check_type, config, created_
 
 
 def update_task(task, data):
+    if 'starter_code' in data:
+        task.starter_code = normalize_starters(data['starter_code'])
     if 'languages' in data:
         task.languages = normalize(data['languages'])
     if "title" in data:
@@ -108,7 +112,7 @@ def add_existing_task_to_package(package, task_id):
     return task, None
 
 
-def create_task_in_package(*, package, title, statement_md, difficulty, check_type, config, created_by, languages=None):
+def create_task_in_package(*, package, title, statement_md, difficulty, check_type, config, created_by, languages=None, starter_code=None):
     task = Task(
         title=title,
         statement_md=statement_md,
@@ -116,6 +120,7 @@ def create_task_in_package(*, package, title, statement_md, difficulty, check_ty
         check_type=check_type,
         config_json=config or {},
         languages=normalize(languages),
+        starter_code=normalize_starters(starter_code),
         created_by=as_uuid(created_by),
     )
     db.session.add(task)
@@ -164,6 +169,7 @@ def bulk_import_tasks(rows, created_by, package_meta=None, package_id=None):
                 check_type=row["check_type"],
                 config_json=config,
                 languages=normalize(row.get('languages', (package_meta or {}).get('languages'))),
+                starter_code=normalize_starters(row.get('starter_code')),
                 created_by=as_uuid(created_by),
             )
             db.session.add(task)

@@ -13,6 +13,7 @@ class Task(UUIDPKMixin, db.Model):
     check_type = db.Column(db.Text, nullable=False)
     config_json = db.Column(db.JSON, nullable=False, default=dict)
     languages = db.Column(db.JSON, nullable=False, default=lambda: ['python', 'cpp'])
+    starter_code = db.Column(db.JSON, nullable=False, default=dict, server_default='{}')
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_by = db.Column(UUID(as_uuid=True), db.ForeignKey("users.id"), nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)

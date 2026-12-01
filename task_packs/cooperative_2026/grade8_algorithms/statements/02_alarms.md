@@ -47,35 +47,4 @@
 0
 ```
 
-## Шаблон решения
-
-Скопируйте полную программу в редактор и заполните функцию с `TODO`. Чтение и вывод уже готовы. Можно отправить и собственную полную программу.
-
-```cpp
-#include <iostream>
-#include <cstring>
-#include <stdexcept>
-#include <algorithm>
-using namespace std;
-
-const int MAX_N = 100000;
-
-long long values[MAX_N];
-
-int count_alarms(const long long values[], int n, long long threshold) {
-    // TODO: Храните состояние датчика и считайте начала новых эпизодов.
-    throw logic_error("Заполните функцию");
-}
-
-int main() {
-    ios::sync_with_stdio(false);
-    cin.tie(nullptr);
-    int n;
-    long long threshold;
-    cin >> n >> threshold;
-    for (int i = 0; i < n; ++i) cin >> values[i];
-    cout << count_alarms(values, n, threshold) << '\n';
-}
-```
-
 Для зачёта требуется пройти все 8 тестов: 6 открытых и 2 скрытых. Лимиты: 3 секунды и 256 МиБ на тест. Выводите только ответ.

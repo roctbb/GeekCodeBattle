@@ -38,6 +38,7 @@ def battle_out(battle, include_invite=False):
 
 def task_out(task):
     from ..services.task_languages import for_task
+    from ..services.task_starters import for_task as starters_for_task
     return {
         "id": str(task.id),
         "title": task.title,
@@ -46,6 +47,7 @@ def task_out(task):
         "check_type": task.check_type,
         "config": task.config_json,
         "languages": for_task(task),
+        "starter_code": starters_for_task(task),
         "is_active": task.is_active,
         "created_by": str(task.created_by),
     }
