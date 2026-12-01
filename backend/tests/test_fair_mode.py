@@ -366,3 +366,82 @@ def test_leave_cancels_an_inflight_guard_request(app, fair, monkeypatch, phase):
         assert student.post('/api/v1/battles/join', json=body, headers=headers).status_code == 409
     with app.app_context():
         assert BattleGuardAttempt.query.count() == BattleGuardBinding.query.count() == QueueEntry.query.count() == 0
+
+
+def test_guard_renews_admitted_devices_without_browser_requests(app, fair):
+    from app.services.guard_service import renew_restrictions
+    teacher,student,user,battle,calls,state=fair
+    join(student);calls.clear()
+    with app.app_context():
+        for _ in range(8):
+            assert renew_restrictions()==1
+    assert calls==[('restrictions/sync',None,{'renew':['restriction-one'],'release':[]})]*8
+
+
+@pytest.mark.parametrize('excluded',['stopped','finished','disabled','left','released'])
+def test_guard_does_not_renew_inactive_admissions(app,fair,excluded):
+    from app.extensions import db
+    from app.models import Battle,BattleGuardBinding,QueueEntry
+    from app.services.guard_service import renew_restrictions
+    teacher,student,user,battle,calls,state=fair
+    join(student);calls.clear()
+    with app.app_context():
+        row=db.session.get(Battle,UUID(battle))
+        if excluded in ('stopped','finished'):row.status=excluded
+        elif excluded=='disabled':row.fair_mode=False
+        elif excluded=='left':QueueEntry.query.filter_by(battle_id=row.id).delete()
+        else:BattleGuardBinding.query.one().released=True
+        db.session.commit()
+        assert renew_restrictions()==0
+    assert not calls
+
+
+def test_guard_renewal_failure_retains_the_binding_for_the_next_beat(app,fair):
+    from app.models import BattleGuardBinding
+    from app.services.guard_service import renew_restrictions
+    teacher,student,user,battle,calls,state=fair
+    join(student)
+    with app.app_context():
+        state['failure']='unavailable'
+        assert renew_restrictions()==0
+        assert BattleGuardBinding.query.one().released is False
+        state['failure']=None
+        assert renew_restrictions()==1
+
+
+def test_guard_leave_committed_during_renewal_is_flushed_immediately(app,fair,monkeypatch):
+    from app.extensions import db
+    from app.models import BattleGuardBinding
+    from app.services import guard_client,guard_service
+    from app.celery_tasks import release_guard_restrictions_task
+    teacher,student,user,battle,calls,state=fair
+    join(student);sent=[]
+    def guard(path,**payload):
+        sent.append(payload)
+        if payload['renew']:
+            guard_service.mark_released(UUID(battle),UUID(user['id']))
+            db.session.commit()
+        return {'ok':True}
+    monkeypatch.setattr(guard_client,'call',guard)
+    with app.app_context():
+        release_guard_restrictions_task.run()
+        assert BattleGuardBinding.query.count()==0
+    assert sent==[{'renew':['restriction-one'],'release':[]},{'renew':[],'release':['restriction-one']}]
+
+
+def test_guard_renewals_batch_large_lobbies(app,fair):
+    from app.extensions import db
+    from app.models import BattleGuardBinding,QueueEntry,User
+    from app.services.guard_service import renew_restrictions
+    teacher,student,user,battle,calls,state=fair
+    join(student);calls.clear()
+    with app.app_context():
+        for i in range(200):
+            pupil=User(name='Renew QA',role='student',external_id='renew-'+str(i))
+            db.session.add(pupil);db.session.flush()
+            db.session.add(QueueEntry(battle_id=UUID(battle),user_id=pupil.id))
+            db.session.add(BattleGuardBinding(battle_id=UUID(battle),user_id=pupil.id,
+                restriction_id=str(uuid4()),device_id='device-'+str(i),router_id='router-a',released=False))
+        db.session.commit()
+        assert renew_restrictions()==201
+    assert [len(payload['renew']) for _,_,payload in calls]==[200,1]

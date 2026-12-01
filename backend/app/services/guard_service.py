@@ -280,6 +280,31 @@ def flush_releases():
     db.session.commit()
 
 
+def renew_restrictions():
+    """Keep admitted devices restricted while pupils work outside the browser."""
+    from .scoring_service import lock_scoring
+    from ..models import User
+    lock_scoring()
+    rows = (db.session.query(BattleGuardBinding, Battle, User)
+            .join(Battle, Battle.id == BattleGuardBinding.battle_id)
+            .join(User, User.id == BattleGuardBinding.user_id)
+            .filter(BattleGuardBinding.released.is_(False), Battle.fair_mode.is_(True),
+                    Battle.status.in_(LIVE)).all())
+    handles = sorted({binding.restriction_id for binding, battle, user in rows if engaged(battle, user)})
+    db.session.commit()  # Never hold admission/leave locks during a Guard request.
+    renewed = 0
+    for offset in range(0, len(handles), 200):
+        chunk = handles[offset:offset + 200]
+        try:
+            # Guard only extends existing leases; a concurrent release cannot be undone.
+            guard_client.call('restrictions/sync', renew=chunk, release=[])
+        except guard_client.GuardUnavailable as error:
+            current_app.logger.warning('Guard renewal failed: %s', error.reason)
+            break
+        renewed += len(chunk)
+    return renewed
+
+
 def request_guard():
     from ..auth import current_user
     from ..access import can_read_battle, can_read_room, can_read_match

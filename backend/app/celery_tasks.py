@@ -23,9 +23,12 @@ def tick_cooperative_task():
     return tick_all()
 
 
-@celery.task(name='app.celery_tasks.release_guard_restrictions_task')
+@celery.task(name='app.celery_tasks.release_guard_restrictions_task', expires=30, ignore_result=True)
 def release_guard_restrictions_task():
-    from .services.guard_service import flush_releases
+    from .services.guard_service import flush_releases, renew_restrictions
+    flush_releases()
+    renew_restrictions()
+    # A leave/stop may have committed while the renewal request was in flight.
     flush_releases()
 
 
