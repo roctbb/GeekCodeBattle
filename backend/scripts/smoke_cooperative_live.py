@@ -8,6 +8,8 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+from pathlib import Path
+import sys
 import threading
 import time
 import uuid
@@ -15,6 +17,8 @@ import uuid
 import jwt
 import requests
 import socketio
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 def main():
