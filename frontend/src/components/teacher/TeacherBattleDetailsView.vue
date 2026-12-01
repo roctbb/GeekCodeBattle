@@ -120,7 +120,7 @@ const props = defineProps({
   leaderboardParticipants: { type: Array, default: () => [] }, battleLogs: { type: Array, default: () => [] }, canDelete: Boolean,
 })
 const emit = defineEmits(['update:section', 'invite-saved', 'guard-saved', 'updated', 'open-student', 'back', 'open-lobby', 'start', 'stop', 'finish', 'delete-battle', 'add-package', 'remove-package', 'open-room-log', 'open-packages'])
-const sections = computed(()=>[{ id:'overview', label:'Обзор' }, ...(props.selectedBattle?.mode==='cooperative'?[{id:'game',label:'Общее поле'}]:[]),{ id:'students', label:'Ученики' }, { id:'rooms', label:'Комнаты' }, { id:'settings', label:'Настройки' }])
+const sections = computed(()=>[{ id:'overview', label:'Обзор' }, ...(props.selectedBattle?.mode==='cooperative'?[{id:'game',label:'Общее поле'}]:[]),{ id:'students', label:'Ученики' }, ...(props.selectedBattle?.mode==='cooperative'?[]:[{ id:'rooms', label:'Комнаты' }]), { id:'settings', label:'Настройки' }])
 const tab = computed({ get: () => sections.value.some(s => s.id === props.section) ? props.section : 'overview', set: value => emit('update:section', value) })
 const status = computed(() => props.selectedBattle?.status || 'draft')
 const needsSetup = computed(() => !props.selectedBattle?.invite_code || !props.battleTasks.length)

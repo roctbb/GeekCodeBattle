@@ -32,3 +32,10 @@ it('filters rooms by state and participant, preserving journal access', async ()
   await wrapper.get('[placeholder="Участник или задача"]').setValue('Анна')
   expect(wrapper.find('.rooms-table').exists()).toBe(false)
 })
+
+it('uses the shared field instead of duel rooms for cooperative battles, including old room links', () => {
+  wrapper = mount(TeacherBattleDetailsView, { global, props:{ selectedBattle:{ ...battle, mode:'cooperative' }, section:'rooms' } })
+  expect(wrapper.findAll('[role=tab]').map(tab => tab.text())).toEqual(['Обзор', 'Общее поле', 'Ученики', 'Настройки'])
+  expect(wrapper.get('[role=tabpanel]').attributes('id')).toBe('battle-panel-overview')
+  expect(wrapper.find('.rooms-table').exists()).toBe(false)
+})
