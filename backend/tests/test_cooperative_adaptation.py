@@ -11,6 +11,7 @@ from test_cooperative import setup_game
 def test_wave_budgets_are_frozen_bounded_and_follow_task_pace(app):
     from app.services.cooperative_engine import new_world, start_wave, spawn
     world = new_world(6, 1800)
+    world.pop('opening')  # Saved natural-v2 matches retain their calibrated opening.
     start_wave(world)
     baseline = sum(world['wave_health'])
     assert world['quota'] == 12
@@ -39,6 +40,53 @@ def test_wave_budgets_are_frozen_bounded_and_follow_task_pace(app):
     start_wave(world)
     assert before * 1.02 < sum(world['wave_health']) <= before * 1.15
     assert world['quota'] <= 90
+
+
+def test_gentle_opening_freezes_lanes_and_preserves_old_countdown(app):
+    from app.services import cooperative_engine as engine
+    world = engine.new_world(12, 1800)
+    engine.begin_countdown(world, 1)
+    assert world['phase'] == 'preparing'
+    engine.begin_countdown(world, 2)
+    assert world['next_wave_at'] == 180
+    engine.advance(world, 179)
+    assert world['phase'] == 'countdown' and not world['enemies']
+    engine.advance(world, 1)
+    assert world['wave'] == 1 and sum(world['wave_health']) == 160
+    for number, expected in enumerate(([0], [1], [2], [0, 1], [1, 2], [0, 1, 2]), 1):
+        if number > 1:
+            world['time'] += 90
+            engine.start_wave(world)
+        assert world['wave_lanes'] == expected
+        preview = world['next_wave_lanes'][:]
+        world['opening'] = 'future-profile'  # A running wave has its own frozen lanes.
+        world['enemies'] = []
+        world['spawned'] = 0
+        for _ in range(world['quota']):
+            engine.spawn(world)
+        assert set(e['lane'] for e in world['enemies']) == set(expected)
+        assert world['next_wave_lanes'] == preview
+        world['opening'] = 'single-lane-v1'
+    old = engine.new_world(6, 1800)
+    old.pop('opening')
+    old.pop('preparation_seconds')
+    old.pop('preparation_required')
+    engine.begin_countdown(old)
+    assert old['next_wave_at'] == 45
+
+
+@pytest.mark.parametrize('kind', ['rapid', 'sniper', 'artillery'])
+def test_first_wave_can_be_defended_by_one_level_one_tower(app, kind):
+    from app.services import cooperative_engine as engine
+    world = engine.new_world(12, 1800)
+    world['towers'] = [dict(id='tower', owner_id='u', x=6, y=2, type=kind, level=1, damage=0, ready_at=0)]
+    engine.start_wave(world)
+    assert world['quota'] == 4 and {u['kind'] for u in world['wave_units']} == {'crawler'}
+    engine.advance(world, 80)
+    assert world['phase'] == 'intermission' and world['base_hp'] == 100
+    assert world['kills'] == 4 and world['towers'][0]['damage'] == 160
+    assert world['next_wave_at'] >= 90
+    assert world['next_wave_at'] >= world['time']
 
 
 def test_upgrade_keeps_old_wave_and_limits_next_change(app):

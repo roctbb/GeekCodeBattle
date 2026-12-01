@@ -139,6 +139,12 @@ export function createCooperativeRenderer(canvas) {
     if(!world||!geometry.width)return
     palette=theme==='dark'?dark:light;paintGround(world,theme);ctx.globalAlpha=1;ctx.drawImage(ground,0,0,geometry.width,geometry.height)
     const c=geometry.cell,time=world.time+offset,preview=ghost||world.towers.find(t=>t.id===selected)
+    const lanes=world.phase==='wave'?world.wave_lanes:world.next_wave_lanes
+    if(lanes?.length && lanes.length<3 && !['won','lost','stopped'].includes(world.phase)){
+      ctx.save();ctx.strokeStyle=palette.pulse;ctx.lineWidth=2
+      for(const lane of lanes){const p=point(...world.paths[lane][0]);ctx.beginPath();ctx.arc(...p,Math.max(9,c*.44),0,Math.PI*2);ctx.stroke()}
+      ctx.restore()
+    }
     if(preview){const p=point(preview.x,preview.y),r=towerStats(preview.type,preview.level,world).range*c;ctx.save();ctx.fillStyle=palette.pulse;ctx.globalAlpha=.13;ctx.beginPath();ctx.arc(...p,r,0,Math.PI*2);ctx.fill();ctx.globalAlpha=.9;ctx.strokeStyle=palette.pulse;ctx.lineWidth=1.3;ctx.stroke();ctx.restore()}
     world.enemies.forEach(e=>drawEnemy(e,time,world,offset,effects));world.towers.forEach(t=>drawTower(t,time,false,meId,effects));drawBase(world)
     if(ghost)drawTower(ghost,time,true,meId,effects)

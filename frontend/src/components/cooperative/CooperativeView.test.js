@@ -14,7 +14,7 @@ const makeSnapshot=()=>({battle_id:'b',status:'running',room_id:'room',can_play:
     {id:'b',title:'Сложная',level:3,statement_md:'Граф',public_tests:[],solved:false}],
   world:{revision:1,time:0,phase:'preparing',wave:0,base_hp:100,duration:1800,ends_at:null,
     cols:22,rows:14,base_cells:[[10,6]],paths:[[[0,1],[1,1]]],towers:[],enemies:[],projectiles:[],effects:[]}})
-async function open(){wrapper=mount(CooperativeView,{props:{battle:{id:'b',title:'Колония'},meId:'u'},global:{stubs:{CooperativeField:Field,SolutionEditor:Editor,MarkdownText:true,AppIcon:true}}});await flushPromises()}
+async function open(props={}){wrapper=mount(CooperativeView,{props:{battle:{id:'b',title:'Колония'},meId:'u',...props},global:{stubs:{CooperativeField:Field,SolutionEditor:Editor,MarkdownText:true,AppIcon:true}}});await flushPromises()}
 beforeEach(()=>{localStorage.clear();snapshot=makeSnapshot();api.get.mockImplementation(async url=>({data:url.endsWith('/submissions')?[]:structuredClone(snapshot)}));api.post.mockReset()})
 afterEach(()=>wrapper?.unmount())
 it('preserves independent task and language drafts while freely switching tasks',async()=>{
@@ -96,4 +96,51 @@ it('hides the language selector and uses the fixed task language over a saved pr
   expect(wrapper.get('.coop-language').text()).toContain('C++17')
   expect(wrapper.get('textarea').element.value).toBe('int main() {}')
   expect(wrapper.find('.custom-test-toggle').exists()).toBe(false)
+})
+
+
+it('shows who solved each task without marking another player’s task as mine',async()=>{
+  snapshot.tasks[0].solved_by=[{user_id:'v',name:'Аня'}]
+  await open()
+  const task=wrapper.findAll('.coop-task')[0]
+  expect(task.text()).toContain('Решили: Аня')
+  expect(task.classes()).not.toContain('solved')
+  await task.trigger('click');await flushPromises()
+  await wrapper.get('textarea').setValue('print(1)')
+  expect(wrapper.get('.send-button').element.disabled).toBe(false)
+})
+
+it('keeps submission available after defeat even with an unplaced tower',async()=>{
+  snapshot.status='finished';snapshot.can_play=false;snapshot.can_submit=true
+  snapshot.reward={id:'reward',task_id:'b',level:3}
+  snapshot.world.phase='lost';snapshot.world.base_hp=0
+  await open();await wrapper.findAll('.coop-task')[0].trigger('click');await flushPromises()
+  await wrapper.get('textarea').setValue('print(1)')
+  expect(wrapper.get('.send-button').element.disabled).toBe(false)
+  expect(wrapper.findComponent(Field).exists()).toBe(false)
+  snapshot.tasks[0].accepted_after_finish=true
+  await wrapper.setProps({refreshKey:1});await flushPromises()
+  expect(wrapper.get('.send-button').element.disabled).toBe(true)
+})
+
+it('lets the teacher revive a defeated colony and change both timers',async()=>{
+  snapshot.status='finished';snapshot.can_play=false;snapshot.world.phase='lost';snapshot.world.base_hp=0
+  await open({teacher:true})
+  api.post.mockImplementation(async(url)=>{
+    if(url.endsWith('/base/restore')){snapshot.status='stopped';snapshot.world.phase='wave';snapshot.world.base_hp=100;snapshot.world.revision++}
+    return {data:structuredClone(snapshot)}
+  })
+  await wrapper.findAll('button').find(b=>b.text()==='Оживить базу').trigger('click');await flushPromises()
+  expect(api.post).toHaveBeenCalledWith('/battles/b/cooperative/base/restore',{})
+  expect(wrapper.text()).toContain('100 / 100')
+  snapshot.status='running';snapshot.world.phase='preparing';snapshot.world.started_at=null
+  snapshot.world.wave_pause_seconds=60;snapshot.world.preparation_seconds=180;snapshot.world.next_wave_lanes=[0]
+  await wrapper.setProps({refreshKey:1});await flushPromises()
+  expect(wrapper.get('.coop-wave').text()).toContain('Слева')
+  const prep=wrapper.get('input[aria-label="Время подготовки до первой волны в секундах"]')
+  await prep.setValue('300');await flushPromises()
+  expect(api.post).toHaveBeenCalledWith('/battles/b/cooperative/waves/timing',{preparation_seconds:300})
+  const pause=wrapper.get('input[aria-label="Перерыв между волнами в секундах"]')
+  await pause.setValue('120');await flushPromises()
+  expect(api.post).toHaveBeenCalledWith('/battles/b/cooperative/waves/timing',{pause_seconds:120})
 })

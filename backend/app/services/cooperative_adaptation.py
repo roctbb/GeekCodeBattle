@@ -7,6 +7,31 @@ KINDS = ('crawler', 'runner', 'crawler', 'heavy', 'crawler', 'runner')
 HEALTH = {'crawler': 90, 'runner': 55, 'heavy': 300}
 LEVELS = {'easy': 1, 'medium': 2, 'hard': 3}
 DEFAULT_SECONDS = 180.
+OPENING = 'single-lane-v1'
+
+
+def wave_lanes(world, number):
+    """One-based wave number; shared by the preview and the frozen spawn plan."""
+    if world.get('opening') == OPENING:
+        return ([0], [1], [2], [0, 1], [1, 2])[number - 1] if 1 <= number <= 5 else [0, 1, 2]
+    return [0, 1, 2]
+
+
+def opening_wave_plan(world):
+    number = world['wave'] + 1
+    # The first solver must be able to defend the first road, even in a large lobby.
+    count = (4, 5, 6, 8, 10)[number - 1]
+    budget = (160, 240, 320, 480, 640)[number - 1]
+    if number > 3:
+        scale = max(.5, world['players_at_start'] / 6)
+        count, budget = max(4, round(count * scale)), round(budget * scale)
+    health = [budget // count + (n < budget % count) for n in range(count)]
+    lanes = wave_lanes(world, number)
+    world['wave_style'] = 'normal'
+    world['wave_spawn_interval'] = 2.5
+    world['wave_units'] = [{'kind': 'crawler', 'speed': .8, 'lane': lanes[n % len(lanes)]} for n in range(count)]
+    world.setdefault('adaptive', {})['wave_budget'] = budget
+    return health
 
 
 def estimates(matches, studies):
@@ -70,6 +95,8 @@ def natural_wave_plan(world):
     Calibrated for a six-player, 30-minute pilot. Absolute combat time is used so
     extending a match cannot lower the next wave's pressure.
     """
+    if world.get('opening') == OPENING and world['wave'] < 5:
+        return opening_wave_plan(world)
     adaptive = world.setdefault('adaptive', {'seconds_per_unit': DEFAULT_SECONDS, 'last_solution_time': 0.})
     elapsed = max(0., world['time'] - (world['started_at'] or 0.))
     scale = world['players_at_start'] / 6

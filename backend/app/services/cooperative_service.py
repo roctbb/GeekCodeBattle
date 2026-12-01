@@ -227,6 +227,8 @@ def pause(battle, finish=False):
 
 def reward_acceptance(submission, match):
     """Called in the same transaction as the verdict; callbacks may be repeated or late."""
+    if submission.cooperative_practice:
+        return
     room = db.session.get(Room, match.room_id)
     game = game_for(room.battle_id, lock=True)
     if game:
@@ -250,7 +252,8 @@ def reward_acceptance(submission, match):
     study.refresh_pace(game)
     study.record_checker_delay(game, battle, submission)
     world = deepcopy(game.world)
-    engine.begin_countdown(world)
+    ready = db.session.query(CooperativeReward.student_id).filter_by(battle_id=game.battle_id).distinct().count()
+    engine.begin_countdown(world, ready)
     world['revision'] += 1
     game.world = world
 
@@ -269,6 +272,11 @@ def payload(battle, user):
     solved = {r.task_id for r in rewards}
     catalog = []
     if game:
+        solvers = {}
+        for task_id, solver_id, name in db.session.query(Match.task_id, User.id, User.name).select_from(Submission).join(
+                Match, Match.id == Submission.match_id).join(User, User.id == Submission.student_id).filter(
+                Match.room_id == game.room_id, Submission.verdict == 'accepted').distinct().order_by(User.name, User.id, Match.task_id).all():
+            solvers.setdefault(task_id, []).append({'user_id': str(solver_id), 'name': name})
         latest_ids = db.session.query(Submission.id.label('id'), db.func.row_number().over(
             partition_by=Submission.match_id, order_by=(Submission.created_at.desc(), Submission.id.desc())
         ).label('position')).filter(Submission.student_id == user.id,
@@ -293,8 +301,10 @@ def payload(battle, user):
             latest = latest_by_match.get(match.id)
             task = task_for(match)
             item = {**public_task(task), 'check_type': task.check_type, 'match_id': str(match.id),
-                    'level': engine.LEVELS.get(task.difficulty, 1), 'solved': task.id in solved}
+                    'level': engine.LEVELS.get(task.difficulty, 1), 'solved': task.id in solved,
+                    'solved_by': solvers.get(task.id, [])}
             item['submission'] = submission_out(latest, match, task, include_source=False) if latest else None
+            item['accepted_after_finish'] = bool(latest and latest.verdict == 'accepted' and task.id not in solved)
             catalog.append(item)
     reward = pending_reward(battle.id, user.id)
     board = leaderboard(battle.id)
@@ -303,6 +313,8 @@ def payload(battle, user):
         'tasks': catalog, 'participants': board, 'leaderboard': board,
         **({'adaptation': study.diagnostics(game)} if game and user.role in {'teacher', 'admin'} else {}),
         'can_play': bool(QueueEntry.query.filter_by(battle_id=battle.id, user_id=user.id).first()) and battle.status == 'running',
+        'can_submit': bool(QueueEntry.query.filter_by(battle_id=battle.id, user_id=user.id).first()) and (
+            battle.status == 'running' or bool(game and battle.status == 'finished' and game.world['phase'] == 'lost')),
         'reward': {'id': str(reward.id), 'task_id': str(reward.task_id), 'level': reward.level} if reward else None}
 
 

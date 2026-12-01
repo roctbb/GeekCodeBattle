@@ -1,7 +1,7 @@
 """Deterministic, server-owned TD simulation. Coordinates and distances are in cells."""
 from math import hypot, atan2, cos, sin
 from copy import deepcopy
-from .cooperative_adaptation import wave_plan
+from .cooperative_adaptation import OPENING, wave_plan, wave_lanes
 
 TYPES = {
     'rapid': {'damage': 12, 'speed': 2.4, 'range': 2.35},
@@ -9,7 +9,7 @@ TYPES = {
     'artillery': {'damage': 34, 'speed': .9, 'range': 2.9},
 }
 LEVELS = {'easy': 1, 'medium': 2, 'hard': 3}
-COUNTDOWN = 45
+COUNTDOWN = 180
 INTERMISSION = 20
 FINAL_PHASES = {'won', 'lost', 'stopped'}
 
@@ -52,7 +52,10 @@ def game_map(task_count=0, players=6):
 
 def new_world(players, duration, task_count=0):
     return {
-        'version': 2, 'balance': 'natural-v2', 'tower_types': deepcopy(TYPES),
+        'version': 2, 'balance': 'natural-v2', 'opening': OPENING,
+        'preparation_seconds': COUNTDOWN, 'wave_pause_seconds': 60,
+        'preparation_required': min(2, max(1, players)), 'ready_players': 0,
+        'next_wave_lanes': [0], 'tower_types': deepcopy(TYPES),
         'revision': 0, 'time': 0., 'phase': 'preparing', 'wave': 0,
         'players_at_start': max(1, players), 'duration': duration,
         'base_hp': 100, **game_map(task_count, players),
@@ -82,10 +85,12 @@ def covers_road(world, kind, level, x, y):
     return any(hypot(px - x, py - y) <= radius for path in world['paths'] for px, py in path)
 
 
-def begin_countdown(world):
-    if world['phase'] == 'preparing':
+def begin_countdown(world, ready_players=1):
+    world['ready_players'] = ready_players
+    if world['phase'] == 'preparing' and ready_players >= world.get('preparation_required', 1):
         world['phase'] = 'countdown'
-        world['next_wave_at'] = world['time'] + COUNTDOWN
+        world['countdown_started_at'] = world['time']
+        world['next_wave_at'] = world['time'] + world.get('preparation_seconds', 45)
 
 
 def start_wave(world):
@@ -98,6 +103,8 @@ def start_wave(world):
     world['wave_started_at'] = world['time']
     world['wave_health'] = wave_plan(world)
     world['wave'] += 1
+    world['wave_lanes'] = wave_lanes(world, world['wave'])
+    world['next_wave_lanes'] = wave_lanes(world, world['wave'] + 1)
     world['quota'] = len(world['wave_health'])
     world['spawned'] = 0
     world['spawn_at'] = world['time']
@@ -140,7 +147,8 @@ def spawn(world):
     base_hp = {'crawler': 90, 'runner': 55, 'heavy': 300}[kind]
     hp = world['wave_health'][n] if 'wave_health' in world else round(base_hp * (1.22 ** min(40, world['wave'] - 1)))
     world['sequence'] += 1
-    unit = {'id': world['sequence'], 'lane': (n + world['wave'] - 1 + n // 6) % 3, 'kind': kind, 'distance': 0.,
+    lane = plan[n].get('lane') if plan else None
+    unit = {'id': world['sequence'], 'lane': lane if lane is not None else (n + world['wave'] - 1 + n // 6) % 3, 'kind': kind, 'distance': 0.,
             'hp': hp, 'max_hp': hp, 'speed': {'crawler': 1.02, 'runner': 1.65, 'heavy': .65}[kind],
             'hit_at': -10}
     if plan:
@@ -175,6 +183,16 @@ def shoot(world, tower, target):
         shot['duration'] = .58 + hypot(target['x'] - tower['x'], target['y'] - tower['y']) * .055
         shot['to_x'], shot['to_y'], _ = position(world, target, target['distance'] + target['speed'] * shot['duration'] * .86)
     world['projectiles'].append(shot)
+
+
+def intermission_deadline(world):
+    opening = world.get('opening') == OPENING and world['wave'] <= 5
+    pause = world.get('wave_pause_seconds', 45 if opening else INTERMISSION)
+    cleared = world.get('wave_cleared_at', world['time'])
+    deadline = cleared + pause
+    if world.get('balance') in {'natural-v1', 'natural-v2'}:
+        deadline = max(deadline, world['wave_started_at'] + (90 if opening else 60))
+    return deadline
 
 
 def step(world, dt):
@@ -246,9 +264,8 @@ def step(world, dt):
             world['phase'] = 'won'
         else:
             world['phase'] = 'intermission'
-            world['next_wave_at'] = now + INTERMISSION
-            if world.get('balance') in {'natural-v1', 'natural-v2'}:
-                world['next_wave_at'] = max(world['next_wave_at'], world['wave_started_at'] + 60)
+            world['wave_cleared_at'] = now
+            world['next_wave_at'] = intermission_deadline(world)
 
 
 def advance(world, seconds):

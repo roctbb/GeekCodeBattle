@@ -70,6 +70,9 @@ def main():
         for client, _ in students:
             call(client, 'POST', '/battles/join', {'code': invite})
         call(teacher, 'POST', f'/battles/{battle}/start')
+        tuning = call(teacher, 'POST', f'/battles/{battle}/cooperative/waves/timing',
+                      {'preparation_seconds': 300, 'pause_seconds': 120})
+        assert tuning['world']['preparation_seconds'] == 300
         ws = socketio.Client(http_session=students[0][0])
         ws.on('execution_progress', lambda event: stages.add((event.get('progress') or event).get('phase', 'event')))
         ws.on('cooperative_state', lambda event: revisions.append(event['world']['revision']))
@@ -93,6 +96,8 @@ def main():
             return state['reward']
         with ThreadPoolExecutor(max_workers=6) as pool:
             rewards = list(pool.map(send, range(6)))
+        shared = call(teacher, 'GET', f'/battles/{battle}/cooperative')
+        assert all(len(task['solved_by']) == 3 for task in shared['tasks'])
         def place(index):
             response = students[index][0].post(base+f'/api/v1/battles/{battle}/cooperative/towers',
                 json={'reward_id': rewards[index]['id'], 'type': 'sniper', 'x': 3, 'y': 2}, timeout=30)
@@ -133,10 +138,32 @@ def main():
         _, failed = wait_result(client, tasks[1])
         assert failed['verdict'] != 'accepted'
         assert failed['tests'][0]['passed'] is False
+        # Only this disposable QA battle is ended; the real checker still handles the late submission.
+        from app import create_app
+        from app.extensions import db
+        from app.models import Battle
+        from app.services import cooperative_service
+        with create_app().app_context():
+            own = db.session.get(Battle, uuid.UUID(battle))
+            assert own.title == prefix
+            game = cooperative_service.game_for(battle, lock=True)
+            game.world = {**game.world, 'phase': 'lost', 'base_hp': 0}
+            cooperative_service.finish_if_needed(own, game)
+            db.session.commit()
+            cooperative_service.publish(battle, game.world)
+        call(client, 'POST', f'/battles/{battle}/cooperative/tasks/{tasks[1]}/submit',
+             {'language': 'cpp', 'source_code': sources['cpp']}, 202)
+        _, late = wait_result(client, tasks[1])
+        assert late['verdict'] == 'accepted' and late['accepted_after_cooperative_finish']
+        revived = call(teacher, 'POST', f'/battles/{battle}/cooperative/base/restore')
+        assert revived['status'] == 'stopped' and revived['world']['base_hp'] == 100
+        history = call(client, 'GET', f'/battles/{battle}/cooperative/tasks/{tasks[1]}/submissions')
+        assert history[0]['accepted_after_cooperative_finish']
+        call(teacher, 'POST', f'/battles/{battle}/start')
         call(teacher, 'POST', f'/battles/{battle}/finish')
         assert call(client, 'GET', f'/me/results/{battle}')['students'][0]['solved'] == 1
         print(json.dumps(dict(result='PASS', battle_id=battle, participants=6, placements=placements,
-              executor_stages=sorted(stages), socket_revisions=len(set(revisions)), tests='real Python/C++ executor, privacy, fixed language, atomic placement, beat, pause, extend, report'), ensure_ascii=False))
+              executor_stages=sorted(stages), socket_revisions=len(set(revisions)), tests='real Python/C++ executor, privacy, fixed language, atomic placement, beat, pause, extend, report, timers, solvers, post-defeat submission, revival'), ensure_ascii=False))
     finally:
         if ws and ws.connected:
             ws.disconnect()

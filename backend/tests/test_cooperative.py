@@ -1,6 +1,8 @@
 from copy import deepcopy
 from uuid import UUID, uuid4
 
+import pytest
+
 from test_flow import login_dev
 
 
@@ -50,7 +52,8 @@ def test_reward_once_per_user_task_and_no_duel_scoring(app):
     assert app.test_client().post('/api/v1/integrations/geekpaste/callback', json=callback).status_code == 200
     state = first.get(f'/api/v1/battles/{bid}/cooperative').json
     assert state['reward']['level'] == 2
-    assert state['world']['phase'] == 'countdown'
+    assert state['world']['phase'] == 'preparing'
+    assert state['world']['ready_players'] == 1
     assert state['world']['started_at'] is None
     assert 'SECRET_INPUT' not in str(state) and 'SECRET_EXPECT' not in str(state)
     report = first.get(f'/api/v1/me/results/{bid}')
@@ -60,6 +63,11 @@ def test_reward_once_per_user_task_and_no_duel_scoring(app):
     assert first.post(f'/api/v1/battles/{bid}/cooperative/tasks/{tasks[0]}/submit',
         json={'language': 'python', 'source_code': 'print(2)'}).status_code == 409
     accept(app, second, bid, tasks[1])
+    ready = first.get(f'/api/v1/battles/{bid}/cooperative').json
+    assert ready['world']['phase'] == 'countdown'
+    assert 179 < ready['world']['next_wave_at'] - ready['world']['time'] <= 180
+    shared = next(t for t in ready['tasks'] if t['id'] == tasks[1])
+    assert {s['name'] for s in shared['solved_by']} == {'Player 0', 'Player 1'}
     with app.app_context():
         assert CooperativeReward.query.count() == 2
         assert ScoreEvent.query.count() == 0
@@ -115,7 +123,12 @@ def test_starting_team_above_six_scales_map_and_wave_budget(app):
     assert sum(engine.buildable(large, x, y) for x in range(large['cols']) for y in range(large['rows'])) >= 12*24
     engine.start_wave(small)
     engine.start_wave(large)
-    assert sum(large['wave_health']) == 2*sum(small['wave_health'])
+    assert sum(large['wave_health']) == sum(small['wave_health']) == 160
+    # The introductory first solver's wave is fixed; full-team pressure still scales.
+    for world in (small, large):
+        world.update(wave=5, time=500, adaptive={})
+        engine.start_wave(world)
+    assert abs(sum(large['wave_health']) - 2*sum(small['wave_health'])) <= 1
     assert large['quota'] == 2*small['quota']
 
 
@@ -253,7 +266,7 @@ def test_engine_actual_damage_breaks_and_shared_defeat(app):
     assert world['phase'] == 'intermission'
     advance(world, 10)
     assert world['wave'] == 1 and not world['enemies']
-    advance(world, 51)
+    advance(world, 101)
     assert world['wave'] == 2
     defeat = new_world(6, 300)
     start_wave(defeat)
@@ -476,3 +489,207 @@ def test_guard_binding_is_released_when_another_lobby_blocks_admission(app, monk
         assert error[1] == 409
         assert BattleGuardBinding.query.filter_by(battle_id=target.id).count() == 0
         assert released == [restriction]
+
+
+
+def test_teacher_can_heal_and_revive_defeat_without_resetting_progress(app):
+    from datetime import datetime, timezone
+    from app.extensions import db
+    from app.models import Battle, BattleGuardBinding, CooperativeGame, Match, MatchParticipant, Room
+    from app.services import cooperative_service, guard_client
+    from unittest.mock import patch
+    teacher, bid, tasks, students = setup_game(app)
+    client = students[0][0]
+    route = f'/api/v1/battles/{bid}/cooperative'
+    accept(app, client, bid, tasks[0])
+    reward = client.get(route).json['reward']
+    client.post(route+'/towers', json={'reward_id': reward['id'], 'type': 'rapid', 'x': 6, 'y': 2})
+    assert client.post(route+'/base/restore').status_code == 403
+    with app.app_context():
+        game = db.session.get(CooperativeGame, UUID(bid))
+        game.world = {**game.world, 'base_hp': 35}
+        db.session.commit()
+    healed = teacher.post(route+'/base/restore')
+    assert healed.status_code == 200 and healed.json['world']['base_hp'] == 100
+    assert healed.json['status'] == 'running'
+    lease = str(uuid4())
+    with app.app_context():
+        battle = db.session.get(Battle, UUID(bid))
+        battle.fair_mode, battle.guard_room_id, battle.guard_actor_id = True, str(uuid4()), 99
+        game = db.session.get(CooperativeGame, UUID(bid))
+        world = deepcopy(game.world)
+        world.update(phase='lost', base_hp=0, wave=1, started_at=0., ends_at=300., quota=4, spawned=4)
+        game.world = world
+        db.session.add(BattleGuardBinding(battle_id=UUID(bid), user_id=UUID(students[0][1]['id']),
+            restriction_id=lease, device_id=str(uuid4()), router_id=str(uuid4()), released=False))
+        cooperative_service.finish_if_needed(battle, game)
+        db.session.commit()
+        assert Match.query.filter_by(room_id=game.room_id, finished_at=None).count() == 0
+    released = []
+    with patch.object(guard_client, 'call', side_effect=lambda path, **kw: released.extend(kw.get('release', [])) or {}):
+        revived = teacher.post(route+'/base/restore')
+    assert revived.status_code == 200, revived.json
+    state = revived.json
+    assert state['status'] == 'stopped' and state['world']['phase'] == 'wave'
+    assert state['world']['base_hp'] == 100 and len(state['world']['towers']) == 1
+    assert state['world']['wave'] == 1 and state['participants'][0]['solved'] == 1
+    assert lease in released
+    with app.app_context():
+        battle = db.session.get(Battle, UUID(bid))
+        assert battle.fair_mode and battle.finished_at is None
+        game = db.session.get(CooperativeGame, UUID(bid))
+        assert db.session.get(Room, game.room_id).status == 'paused'
+        assert Match.query.filter_by(room_id=game.room_id, finished_at=None).count() == 3
+        assert all(p.result_type is None and p.place is None for p in MatchParticipant.query.all())
+        assert BattleGuardBinding.query.count() == 0
+    assert teacher.post(f'/api/v1/battles/{bid}/start').status_code == 200
+    # Honest mode requires a fresh device proof after resuming, rather than restoring an old lease.
+    with patch.object(guard_client, 'call', return_value={'state': 'ready', 'items': [
+            {'id': str(uuid4()), 'url': 'https://guard-lan.test/proof', 'token': 'token'}]}):
+        assert client.get(route).status_code == 428
+
+
+def test_restore_settles_a_fatal_tick_and_does_not_revive_a_teacher_finish(app):
+    from datetime import datetime, timedelta, timezone
+    from app.extensions import db
+    from app.models import CooperativeGame
+    teacher, bid, _, students = setup_game(app)
+    route = f'/api/v1/battles/{bid}/cooperative'
+    with app.app_context():
+        game = db.session.get(CooperativeGame, UUID(bid))
+        world = deepcopy(game.world)
+        from app.services import cooperative_engine as engine
+        engine.start_wave(world)
+        world.update(base_hp=1, spawned=world['quota'])
+        world['enemies'] = [dict(id=100, lane=0, distance=len(world['paths'][0])-1.1,
+            x=10., y=6., angle=0., hp=40, max_hp=40, speed=1., kind='crawler', hit_at=-10)]
+        game.world = world
+        game.last_tick_at = datetime.now(timezone.utc)-timedelta(seconds=1)
+        db.session.commit()
+    revived = teacher.post(route+'/base/restore')
+    assert revived.status_code == 200 and revived.json['status'] == 'stopped'
+    assert revived.json['world']['base_hp'] == 100
+    teacher.post(f'/api/v1/battles/{bid}/finish')
+    assert teacher.post(route+'/base/restore').status_code == 409
+
+
+def test_teacher_can_adjust_preparation_and_current_or_future_intermission(app):
+    from datetime import datetime, timezone
+    from app.extensions import db
+    from app.models import CooperativeGame
+    teacher, bid, tasks, students = setup_game(app)
+    route = f'/api/v1/battles/{bid}/cooperative/waves/timing'
+    assert students[0][0].post(route, json={'pause_seconds': 120}).status_code == 403
+    for data in ({}, {'pause_seconds': True}, {'pause_seconds': 19}, {'pause_seconds': 181},
+                 {'preparation_seconds': 601}, {'preparation_seconds': 29}):
+        assert teacher.post(route, json=data).status_code == 400
+    assert teacher.post(route, json={'pause_seconds': 120, 'preparation_seconds': 300}).status_code == 200
+    accept(app, students[0][0], bid, tasks[0])
+    accept(app, students[1][0], bid, tasks[0])
+    changed = teacher.post(route, json={'preparation_seconds': 600}).json['world']
+    assert 599 < changed['next_wave_at']-changed['time'] <= 600
+    with app.app_context():
+        game = db.session.get(CooperativeGame, UUID(bid))
+        world = deepcopy(game.world)
+        world.update(phase='intermission', wave=1, started_at=0., time=80., wave_started_at=0.,
+                     wave_cleared_at=40., next_wave_at=160., ends_at=300.)
+        game.world, game.last_tick_at = world, datetime.now(timezone.utc)
+        db.session.commit()
+    assert teacher.post(route, json={'preparation_seconds': 60}).status_code == 409
+    changed = teacher.post(route, json={'pause_seconds': 180}).json['world']
+    assert changed['next_wave_at'] == 220
+    changed = teacher.post(route, json={'pause_seconds': 20}).json['world']
+    assert changed['next_wave_at'] == 90  # Opening start-to-start minimum.
+    teacher.post(f'/api/v1/battles/{bid}/cooperative/waves/start')
+    active = students[0][0].get(f'/api/v1/battles/{bid}/cooperative').json['world']
+    changed = teacher.post(route, json={'pause_seconds': 100}).json['world']
+    assert changed['wave_health'] == active['wave_health']
+    assert changed['wave_units'] == active['wave_units']
+
+
+def test_same_solver_cannot_trigger_two_student_preparation_and_solo_can(app):
+    teacher, bid, tasks, students = setup_game(app)
+    client = students[0][0]
+    accept(app, client, bid, tasks[0])
+    route = f'/api/v1/battles/{bid}/cooperative'
+    state = client.get(route).json
+    client.post(route+'/towers', json={'reward_id': state['reward']['id'], 'type': 'rapid', 'x': 6, 'y': 2})
+    accept(app, client, bid, tasks[1])
+    assert client.get(route).json['world']['phase'] == 'preparing'
+    # The engine uses one accepted player when the match starts with one participant.
+    from app.services import cooperative_engine as engine
+    world = engine.new_world(1, 1800)
+    engine.begin_countdown(world, 1)
+    assert world['phase'] == 'countdown' and world['next_wave_at'] == 180
+
+
+def test_student_can_finish_after_defeat_with_report_and_no_game_reward(app):
+    from app.extensions import db
+    from app.models import Battle, CooperativeGame
+    from app.services import cooperative_service
+    teacher, bid, tasks, students = setup_game(app)
+    client = students[0][0]
+    route = f'/api/v1/battles/{bid}/cooperative'
+    # Keep an unplaced reward: it must not block completing another task after defeat.
+    accept(app, client, bid, tasks[0])
+    with app.app_context():
+        game = db.session.get(CooperativeGame, UUID(bid))
+        game.world = {**game.world, 'phase': 'lost', 'base_hp': 0}
+        cooperative_service.finish_if_needed(db.session.get(Battle, UUID(bid)), game)
+        db.session.commit()
+    state = client.get(route).json
+    assert state['can_submit'] and not state['can_play']
+    assert client.post(route+'/towers', json={'reward_id': state['reward']['id'], 'type': 'rapid', 'x': 6, 'y': 2}).status_code == 409
+    accept(app, client, bid, tasks[1])
+    state = client.get(route).json
+    task = next(t for t in state['tasks'] if t['id'] == tasks[1])
+    assert task['accepted_after_finish'] and not task['solved']
+    assert task['solved_by'] == [{'user_id': students[0][1]['id'], 'name': 'Player 0'}]
+    assert state['world']['phase'] == 'lost' and state['world']['base_hp'] == 0
+    assert state['participants'][0]['solved'] == 1
+    assert client.post(route+f'/tasks/{tasks[1]}/submit', json={'language': 'python', 'source_code': 'print(2)'}).status_code == 409
+    report = client.get(route+f'/tasks/{tasks[1]}/submissions').json[0]
+    assert report['verdict'] == 'accepted' and report['accepted_after_cooperative_finish']
+    client.post(f'/api/v1/battles/{bid}/queue/leave')
+    assert client.post(route+f'/tasks/{tasks[2]}/submit', json={'language': 'python', 'source_code': 'print(2)'}).status_code == 403
+
+
+@pytest.mark.parametrize('revive_before_callback', [True, False])
+def test_practice_never_earns_a_tower_and_keeps_its_label_after_revival(app, revive_before_callback):
+    from app.extensions import db
+    from app.models import Battle, CooperativeGame, CooperativeReward, Submission
+    from app.services import cooperative_service, cooperative_engine
+    teacher, bid, tasks, students = setup_game(app)
+    client = students[0][0]
+    route = f'/api/v1/battles/{bid}/cooperative'
+    with app.app_context():
+        game = db.session.get(CooperativeGame, UUID(bid))
+        world = deepcopy(game.world)
+        cooperative_engine.start_wave(world)
+        world.update(phase='lost', base_hp=0)
+        game.world = world
+        cooperative_service.finish_if_needed(db.session.get(Battle, UUID(bid)), game)
+        db.session.commit()
+    sent = client.post(route+f'/tasks/{tasks[0]}/submit', json={'language': 'python', 'source_code': 'print(2)'})
+    assert sent.status_code == 202
+    sid = sent.json['submission_id']
+    callback = {'callback_id': sid, 'job_id': sid, 'status': 'success', 'points': 2, 'max_points': 2}
+    if revive_before_callback:
+        assert teacher.post(route+'/base/restore').status_code == 200
+    assert app.test_client().post('/api/v1/integrations/geekpaste/callback', json=callback).status_code == 200
+    if not revive_before_callback:
+        assert teacher.post(route+'/base/restore').status_code == 200
+    assert app.test_client().post('/api/v1/integrations/geekpaste/callback', json=callback).status_code == 200
+    with app.app_context():
+        assert db.session.get(Submission, UUID(sid)).cooperative_practice
+        assert CooperativeReward.query.count() == 0
+    history = client.get(route+f'/tasks/{tasks[0]}/submissions').json
+    assert history[0]['accepted_after_cooperative_finish']
+    cloned = teacher.post(f'/api/v1/battles/{bid}/submissions/{sid}/recheck')
+    assert cloned.status_code == 202
+    clone_id = cloned.json['submission_id']
+    callback.update(callback_id=clone_id, job_id=clone_id)
+    assert app.test_client().post('/api/v1/integrations/geekpaste/callback', json=callback).status_code == 200
+    with app.app_context():
+        assert db.session.get(Submission, UUID(clone_id)).cooperative_practice
+        assert CooperativeReward.query.count() == 0

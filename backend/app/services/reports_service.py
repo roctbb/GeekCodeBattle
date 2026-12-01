@@ -55,7 +55,8 @@ def submission_out(sub, match, task=None, *, include_source=True):
     if battle and battle.mode == 'cooperative':
         from ..models import CooperativeReward
         rewarded = CooperativeReward.query.filter_by(battle_id=battle.id, student_id=sub.student_id, task_id=match.task_id).first()
-        result['accepted_after_cooperative_finish'] = bool(sub.verdict == 'accepted' and match.finished_at and not rewarded)
+        result['accepted_after_cooperative_finish'] = bool(sub.verdict == 'accepted' and (
+            sub.cooperative_practice or (match.finished_at and not rewarded)))
     if include_source:
         result['source_code'] = sub.source_code
     return result

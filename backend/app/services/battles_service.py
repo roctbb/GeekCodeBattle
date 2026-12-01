@@ -600,7 +600,10 @@ def recheck_battle_submission(*, battle_id, submission_id, callback_url):
         student_id=original_submission.student_id,
         language=original_submission.language,
         source_code=original_submission.source_code,
+        commit=False,
     )
+    cloned.cooperative_practice = original_submission.cooperative_practice
+    db.session.commit()
     realtime_service.emit_submission_queued(match.id, cloned.student_id, battle_id=room.battle_id)
 
     try:

@@ -205,6 +205,7 @@ def require_access(battle, user, *, operation=None, ticket=None, proof_ids=None,
                 router_id=candidate['router_id'], released=False))
         finish_attempt(attempt.id, battle.id, user.id, candidate['restriction_id'])
     db.session.commit()
+    g.guard_access_context = original
 
 
 def external_id(user):

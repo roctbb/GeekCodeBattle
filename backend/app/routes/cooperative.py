@@ -1,7 +1,7 @@
 from copy import deepcopy
 from datetime import datetime, timezone, timedelta
 
-from flask import Blueprint, request, current_app
+from flask import Blueprint, request, current_app, g
 
 from ..api.responses import ok, fail
 from ..auth import current_user, login_required, role_required
@@ -147,6 +147,94 @@ def extend(battle_id):
     return ok(service.payload(battle, current_user()))
 
 
+@cooperative_bp.post('/base/restore')
+@role_required('teacher', 'admin')
+def restore_base(battle_id):
+    battle = battle_for(battle_id)
+    if not battle:
+        return fail('Не найдено.', 404)
+    game = service.game_for(battle.id, lock=True)
+    db.session.refresh(battle)
+    if not game:
+        return fail('Матч ещё не начат.', 409)
+    service.synchronize(game, battle)
+    world = deepcopy(game.world)
+    if world['phase'] in {'won', 'stopped'}:
+        db.session.commit()
+        service.publish(battle.id, world)
+        return fail('Матч уже завершён.', 409)
+    revived = world['phase'] == 'lost'
+    if revived:
+        # Resume the same wave only when the teacher explicitly continues.
+        world['phase'] = 'wave'
+        world['enemies'] = [enemy for enemy in world['enemies'] if enemy['hp'] > 0]
+        world['projectiles'], world['effects'] = [], []
+        battle.status, battle.finished_at = 'stopped', None
+        battle.stopped_at = datetime.now(timezone.utc)
+        from ..models import Room
+        room = db.session.get(Room, game.room_id)
+        room.status, room.finished_at = 'paused', None
+        for match in Match.query.filter_by(room_id=game.room_id).all():
+            match.finished_at, match.finished_by = None, None
+            for participant in MatchParticipant.query.filter_by(match_id=match.id).all():
+                participant.result_type, participant.place = None, None
+    world['base_hp'] = 100
+    world['base_restores'] = world.get('base_restores', 0) + 1
+    world['revision'] += 1
+    game.world = world
+    game.last_tick_at = datetime.now(timezone.utc)
+    db.session.commit()
+    # synchronize() may have finalized the game in this very request.
+    from ..services.guard_service import flush_releases
+    flush_releases()
+    service.publish(battle.id, world)
+    if revived:
+        from ..services.realtime_service import emit_battle_status_changed
+        emit_battle_status_changed(battle.id, battle.status)
+    return ok(service.payload(battle, current_user()))
+
+
+@cooperative_bp.post('/waves/timing')
+@role_required('teacher', 'admin')
+def wave_timing(battle_id):
+    battle = battle_for(battle_id)
+    if not battle:
+        return fail('Не найдено.', 404)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not any(key in data for key in ('pause_seconds', 'preparation_seconds')):
+        return fail('Укажите время подготовки или перерыва.', 400)
+    for key, low, high in [('pause_seconds', 20, 180), ('preparation_seconds', 30, 600)]:
+        if key in data and (type(data[key]) is not int or not low <= data[key] <= high):
+            return fail(f'Допустимое время: от {low} до {high} секунд.', 400)
+    game = service.game_for(battle.id, lock=True)
+    db.session.refresh(battle)
+    if game:
+        service.synchronize(game, battle)
+        if battle.status == 'finished':
+            db.session.commit()
+            service.publish(battle.id, game.world)
+    if not game or battle.status not in {'running', 'stopped'} or game.world['phase'] in engine.FINAL_PHASES:
+        return fail('Матч сейчас не идёт.', 409)
+    world = deepcopy(game.world)
+    if 'preparation_seconds' in data and world['started_at'] is not None:
+        return fail('Первая волна уже началась.', 409)
+    if 'preparation_seconds' in data:
+        previous = world.get('preparation_seconds', 45)
+        world['preparation_seconds'] = data['preparation_seconds']
+        if world['phase'] == 'countdown':
+            anchor = world.get('countdown_started_at', world['next_wave_at'] - previous)
+            world['next_wave_at'] = max(world['time'] + 5, anchor + data['preparation_seconds'])
+    if 'pause_seconds' in data:
+        world['wave_pause_seconds'] = data['pause_seconds']
+    if 'pause_seconds' in data and world['phase'] == 'intermission':
+        world['next_wave_at'] = max(world['time'] + 5, engine.intermission_deadline(world))
+    world['revision'] += 1
+    game.world = world
+    db.session.commit()
+    service.publish(battle.id, world)
+    return ok(service.payload(battle, current_user()))
+
+
 @cooperative_bp.get('/tasks/<task_id>/submissions')
 @login_required
 def submissions(battle_id, task_id):
@@ -184,17 +272,26 @@ def submit(battle_id, task_id):
     db.session.refresh(battle)
     if game:
         service.synchronize(game, battle, now=study_service.utcnow())
-        if battle.status == 'finished':
+    after_loss = bool(game and battle.status == 'finished' and game.world['phase'] == 'lost')
+    if not after_loss and (not game or battle.status != 'running' or game.world['phase'] in engine.FINAL_PHASES):
+        if game and battle.status == 'finished':
             db.session.commit()
             service.publish(battle.id, game.world)
-    if not game or battle.status != 'running' or game.world['phase'] in engine.FINAL_PHASES:
         return fail('Матч сейчас не идёт.', 409)
+    if not after_loss and battle.fair_mode and current_user().role not in {'teacher', 'admin'}:
+        from ..services import guard_service
+        if getattr(g, 'guard_access_context', None) != guard_service.context(battle, current_user()):
+            # The match may have been revived between middleware and this lock.
+            db.session.rollback()
+            guard_service.require_access(battle, current_user())
+            return fail('Повторите подтверждение сети exam.', 409)
     if not QueueEntry.query.filter_by(battle_id=battle.id, user_id=current_user().id).first():
         return fail('Войдите в лобби.', 403)
-    if service.pending_reward(battle.id, current_user().id):
+    if not after_loss and service.pending_reward(battle.id, current_user().id):
         return fail('Сначала установите заработанную башню.', 409)
     try:
-        match = Match.query.filter_by(room_id=game.room_id, task_id=as_uuid(task_id), finished_at=None).first()
+        query = Match.query.filter_by(room_id=game.room_id, task_id=as_uuid(task_id))
+        match = (query if after_loss else query.filter_by(finished_at=None)).first()
     except (ValueError, TypeError, AttributeError):
         match = None
     if not match:
@@ -205,7 +302,7 @@ def submit(battle_id, task_id):
     from ..services.task_languages import for_match
     if language not in for_match(match):
         return fail('Этот язык не разрешён для задачи.', 400)
-    if participant.accepted_at:
+    if participant.accepted_at or Submission.query.filter_by(match_id=match.id, student_id=current_user().id, verdict='accepted').first():
         return fail('Эта задача уже решена.', 409)
     pending = Submission.query.join(Match).filter(Match.room_id == game.room_id,
         Submission.student_id == current_user().id, Submission.verdict == 'queued').all()
@@ -217,7 +314,9 @@ def submit(battle_id, task_id):
         row.checker_comment_raw = 'Проверяющая система не ответила. Повторите отправку.'
         row.callback_received_at = datetime.now(timezone.utc)
     submission = rooms_service.create_submission(match_id=match.id, student_id=current_user().id, language=language, source_code=code, commit=False)
-    study_service.capture(game, battle, submission)
+    submission.cooperative_practice = after_loss
+    if not after_loss:
+        study_service.capture(game, battle, submission)
     task = service.task_for(match)
     if current_app.config.get('GEEKEXECUTOR_URL'):
         from ..services.geekexecutor import prepare
@@ -227,6 +326,8 @@ def submit(battle_id, task_id):
             db.session.rollback()
             return fail('Проверяющая система неверно настроена. Сообщите преподавателю.', 503)
     db.session.commit()
+    if after_loss:
+        service.publish(battle.id, game.world)
     try:
         rooms_service.submit_to_checker(submission=submission,
             callback_url=_callback_base_url() + '/api/v1/integrations/geekpaste/callback',

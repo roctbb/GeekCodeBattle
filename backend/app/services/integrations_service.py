@@ -183,7 +183,7 @@ def apply_checker_result(payload):
         from ..extensions import socketio
         reward_acceptance(submission, match)
         db.session.commit()
-        socketio.emit('cooperative_updated', {'battle_id': str(battle.id)}, room=f'user:{submission.student_id}')
+        socketio.emit('cooperative_updated', {'battle_id': str(battle.id)}, room=f'battle:{battle.id}')
         game = game_for(battle.id)
         if game:
             publish(battle.id, game.world)

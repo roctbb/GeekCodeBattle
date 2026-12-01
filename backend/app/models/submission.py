@@ -11,6 +11,7 @@ class Submission(UUIDPKMixin, db.Model):
     student_id = db.Column(UUID(as_uuid=True), db.ForeignKey("users.id"), nullable=False)
     language = db.Column(db.Text, nullable=False)
     source_code = db.Column(db.Text, nullable=False)
+    cooperative_practice = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     verdict = db.Column(db.Text, nullable=False, default="queued")
     progress_value = db.Column(db.Numeric(5, 4), nullable=False, default=0)
     visible_tests_passed = db.Column(db.Integer, nullable=True)

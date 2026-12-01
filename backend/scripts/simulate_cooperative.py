@@ -69,7 +69,7 @@ def run(case):
             from statistics import median
             checker_delays = [*checker_delays, min(120, accepted-sent)][-6:]
             world['adaptive']['checker_delay_seconds'] = median(checker_delays)
-            engine.begin_countdown(world)
+            engine.begin_countdown(world, len({sample.student_id for sample in samples}))
             pending.append((accepted + 10, user, task))
         while pending and pending[0][0] <= now:
             _, user, task = pending.pop(0)
