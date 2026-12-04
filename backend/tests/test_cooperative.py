@@ -51,6 +51,21 @@ def accept(app, client, bid, tid):
     return payload
 
 
+def test_public_catalog_does_not_copy_private_test_configuration(app, monkeypatch):
+    from app.services import cooperative_service
+    _, bid, _, students = setup_game(app)
+    original = cooperative_service.deepcopy
+    def bounded_copy(value):
+        assert not (isinstance(value, dict) and 'tests' in value), 'Copied private fixtures'
+        return original(value)
+    monkeypatch.setattr(cooperative_service, 'deepcopy', bounded_copy)
+    response = students[0][0].get(f'/api/v1/battles/{bid}/cooperative')
+    assert response.status_code == 200
+    assert response.json['tasks']
+    assert 'SECRET_INPUT' not in response.get_data(as_text=True)
+    assert 'SECRET_EXPECT' not in response.get_data(as_text=True)
+
+
 def test_reward_once_per_user_task_and_no_duel_scoring(app):
     from app.models import CooperativeReward, ScoreEvent, RatingHistory
     teacher, bid, tasks, students = setup_game(app)

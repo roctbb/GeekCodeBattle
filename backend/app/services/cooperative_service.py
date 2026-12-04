@@ -22,13 +22,14 @@ def game_for(battle_id, lock=False):
     return query.first()
 
 
-def task_for(match):
+def task_for(match, *, copy_config=True):
     from .task_languages import for_match
     data = match.task_snapshot or {}
     return SimpleNamespace(id=match.task_id, title=data.get('title', ''), languages=for_match(match),
         starter_code=deepcopy(data.get('starter_code', {})),
         difficulty=data.get('difficulty', 'easy'), statement_md=data.get('statement_md', ''),
-        check_type=data.get('check_type', 'tests'), config_json=deepcopy(data.get('config', {})))
+        check_type=data.get('check_type', 'tests'),
+        config_json=deepcopy(data.get('config', {})) if copy_config else data.get('config', {}))
 
 
 def task_snapshot(task):
@@ -358,7 +359,8 @@ def payload(battle, user):
                 db.session.refresh(row)
         for match in matches:
             latest = latest_by_match.get(match.id)
-            task = task_for(match)
+            # Serialization only reads test visibility; do not copy private fixtures.
+            task = task_for(match, copy_config=False)
             item = {**public_task(task), 'check_type': task.check_type, 'match_id': str(match.id),
                     'level': engine.LEVELS.get(task.difficulty, 1), 'solved': task.id in solved,
                     'solved_by': solvers.get(task.id, [])}
